@@ -1,0 +1,95 @@
+// composeApp: 桌面端 Compose Multiplatform 模块
+//
+// 关键约定:
+// 1. 资源 (strings.xml 等) 放在 commonMain/composeResources/ — CMP 1.10 资源生成器
+//    扫描该路径生成 Res 类. 桌面端通过 source set 继承能见到.
+// 2. CMP 1.10 起, compose.runtime / .foundation / .material / .ui / .components.* 系列
+//    访问器全部 @Deprecated(level = ERROR). 必须改用直接 Maven 坐标 (走 version catalog).
+// 3. compose.resources 块的字段 (publicResClass / packageOfResClass / generateResClass)
+//    是普通 var, 直接 = 赋值, 没有 .set() 方法.
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.resources.ResourcesExtension.ResourceClassGeneration
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.composeMultiplatform)
+    alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.kotlinSerialization)
+}
+
+kotlin {
+    // Kotlin 2.3 推荐 target 级别 compilerOptions DSL
+    jvm("desktop") {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    sourceSets {
+        // 资源 + Compose 基础库放在 commonMain — CMP 1.10 扫描这里生成 Res 类
+        val commonMain by getting {
+            dependencies {
+                implementation(libs.compose.runtime)
+                implementation(libs.compose.foundation)
+                implementation(libs.compose.material)
+                implementation(libs.compose.ui)
+
+                // CMP 1.10 资源系统 — strings.xml 通过 Res.string.* 访问
+                implementation(libs.compose.components.resources)
+                // CMP 1.10 推荐的 @Preview: androidx.compose.ui.tooling.preview.Preview,
+                // 旧的 org.jetbrains.compose.ui.tooling.preview.Preview 已废弃.
+                implementation(libs.compose.preview)
+
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.serialization.json)
+            }
+        }
+
+        // 桌面专属: AWT / Swing / 日志 / Compose Desktop 入口
+        val desktopMain by getting {
+            dependencies {
+                // compose.desktop.currentOs 仍未废弃, 它会动态选 macOS / Linux / Windows
+                // 对应的 OS-specific artifact, 没法用纯 Maven 坐标替代
+                implementation(compose.desktop.currentOs)
+                implementation(libs.kotlinx.coroutines.swing)
+                implementation(libs.slf4j.api)
+                implementation(libs.logback.classic)
+            }
+        }
+
+        val desktopTest by getting {
+            dependencies {
+                implementation(libs.junit.jupiter)
+            }
+        }
+    }
+}
+
+// CMP 1.10 资源插件: 字段是普通 var, 直接 = 赋值
+compose.resources {
+    publicResClass = false
+    packageOfResClass = "com.diskzen.resources"
+    generateResClass = ResourceClassGeneration.Auto
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.diskzen.AppKt"
+
+        nativeDistributions {
+            targetFormats(TargetFormat.Dmg)
+            packageName = "DiskZen"
+            packageVersion = "1.0.0"
+            description = "See what's eating your disk."
+            copyright = "© 2026 DiskZen. All rights reserved."
+
+            macOS {
+                bundleID = "com.diskzen.app"
+                dockName = "DiskZen"
+                // 后续接入图标后开启
+                // iconFile.set(project.file("icon.icns"))
+            }
+        }
+    }
+}

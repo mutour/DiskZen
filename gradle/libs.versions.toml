@@ -1,0 +1,39 @@
+[versions]
+# 截至 2026-05 的最新 stable.
+# Kotlin 2.3.0+ 才能解析 JDK 25 的版本字符串.
+kotlin = "2.3.21"
+# CMP 1.10 自带 Compose Hot Reload, K2 默认.
+compose = "1.10.0"
+coroutines = "1.10.2"
+serialization = "1.10.0"
+slf4j = "2.0.16"
+logback = "1.5.18"
+junit = "5.11.4"
+
+[libraries]
+# Compose Multiplatform 各 artifact: CMP 1.10 起 compose.runtime 等访问器被废弃,
+# 必须直接写 Maven 坐标. 用 version catalog 让版本统一.
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose" }
+compose-material = { module = "org.jetbrains.compose.material:material", version.ref = "compose" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose" }
+compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose" }
+# CMP 1.10 起的 @Preview: 用 androidx.compose.ui.tooling.preview.Preview 代替已废弃的
+# org.jetbrains.compose.ui.tooling.preview.Preview. 对应 artifact 路径不同.
+# 别名故意不叫 compose-ui-* 系列, 避免与 compose-ui 形成前缀重叠 (Gradle 9.4 能处理,
+# 但避开它就完全没歧义).
+compose-preview = { module = "org.jetbrains.compose.ui:ui-tooling-preview", version.ref = "compose" }
+
+# 协程 + 序列化 + 日志
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+
+[plugins]
+kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "compose" }
+composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>DiskZen — 删除交互探索</title>
+<style>body { margin: 0; }</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="data.js"></script>
+<script type="text/babel" src="design-canvas.jsx"></script>
+<script type="text/babel" src="icons.jsx"></script>
+<script type="text/babel" src="artboards/delete-options.jsx"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+  function App() {
+    return (
+      <DesignCanvas>
+        <DCSection
+          id="delete"
+          title="删除交互 · 5 种方案对比"
+          subtitle="每种方案都兼顾'快速触达'+'防止误删'. 全部基于 7 天保险箱兜底, 即使误删也能恢复."
+        >
+          <DCArtboard id="A" label="A · Hover 行内按钮 (推荐)" width={460} height={380}>
+            <DeleteOptions.A />
+          </DCArtboard>
+          <DCArtboard id="B" label="B · 长按确认 (大件用)" width={460} height={380}>
+            <DeleteOptions.B />
+          </DCArtboard>
+          <DCArtboard id="C" label="C · 滑动露出操作" width={460} height={380}>
+            <DeleteOptions.C />
+          </DCArtboard>
+          <DCArtboard id="D" label="D · 键盘 + Toast 撤回 (推荐)" width={460} height={380}>
+            <DeleteOptions.D />
+          </DCArtboard>
+          <DCArtboard id="E" label="E · 多选 + 批量栏" width={460} height={380}>
+            <DeleteOptions.E />
+          </DCArtboard>
+        </DCSection>
+
+        <DCPostIt top={120} left={28} rotate={-3} width={240}>
+          <b>我的建议</b>: 组合 A + D + E.<br/><br/>
+          · <b>A</b> 给单个文件最快路径<br/>
+          · <b>D</b> 键盘党 + 全局 toast 撤回<br/>
+          · <b>E</b> 批量清理大件<br/><br/>
+          <b>不推荐 C</b> (滑动): macOS 桌面用户对此手势不敏感, 可发现性差.<br/><br/>
+          <b>B 仅用于</b> &gt;10 GB 的项目, 作为额外防护.
+        </DCPostIt>
+
+        <DCPostIt top={420} left={28} rotate={2} width={240}>
+          <b>侧边栏隐藏</b>: 标题栏左/右各加一个 <code style={{background:'#fff', padding:'1px 4px', borderRadius:3, fontSize: 10}}>◧</code> / <code style={{background:'#fff', padding:'1px 4px', borderRadius:3, fontSize: 10}}>◨</code> 按钮, 点击折叠对应面板. <br/><br/>
+          快捷键: <kbd style={{background:'#fff',padding:'1px 4px',borderRadius:3,fontSize:10}}>⌘1</kbd> 左, <kbd style={{background:'#fff',padding:'1px 4px',borderRadius:3,fontSize:10}}>⌘2</kbd> 右.
+        </DCPostIt>
+      </DesignCanvas>
+    );
+  }
+
+  ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

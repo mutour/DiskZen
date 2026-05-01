@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>DiskZen — 交互原型</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #E8E2D5; }
+  body {
+    font-family: -apple-system, "PingFang SC", "SF Pro", system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 100vh; padding: 24px; box-sizing: border-box;
+  }
+  .stage {
+    width: 1280px; height: 800px;
+    border-radius: 14px; overflow: hidden;
+    box-shadow: 0 30px 80px rgba(0,0,0,.18), 0 8px 24px rgba(0,0,0,.10), 0 0 0 0.5px rgba(0,0,0,.18);
+    background: #FAF7F2;
+  }
+  .hint {
+    position: fixed; bottom: 18px; left: 18px;
+    background: rgba(27,26,31,.88); color: #fff;
+    padding: 10px 14px; border-radius: 10px; font-size: 11.5px;
+    backdrop-filter: blur(8px);
+    line-height: 1.7; max-width: 290px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.18);
+  }
+  .hint b { color: #7983F5; }
+  .hint kbd {
+    background: rgba(255,255,255,.1); padding: 1px 5px; border-radius: 3px;
+    font-family: "SF Mono", Menlo, monospace; font-size: 10px;
+    color: rgba(255,255,255,.85);
+  }
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="data.js"></script>
+<script type="text/babel" src="icons.jsx"></script>
+<script type="text/babel" src="artboards/prototype.jsx"></script>
+</head>
+<body>
+<div class="stage" id="root"></div>
+
+<div class="hint">
+  <div style="font-weight:700; margin-bottom:4px; color:#fff;">交互速查</div>
+  <div><b>点击行</b> · 钻入下一栏</div>
+  <div><b>⌘ + 点击</b> · 多选 (E)</div>
+  <div><b>Hover</b> · 显示 Finder / 删除按钮 (A)</div>
+  <div><kbd>⌘⌫</kbd> 删除 · <kbd>⌘Z</kbd> 撤回 (D)</div>
+  <div><kbd>⌘1</kbd> 左侧栏 · <kbd>⌘2</kbd> 详情面板</div>
+</div>
+
+<script type="text/babel">
+  ReactDOM.createRoot(document.getElementById('root')).render(<PrototypeApp />);
+</script>
+</body>
+</html>

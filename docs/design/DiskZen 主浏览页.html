@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>DiskZen — 主浏览页</title>
+<style>
+  body { margin: 0; }
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="data.js"></script>
+<script type="text/babel" src="design-canvas.jsx"></script>
+<script type="text/babel" src="icons.jsx"></script>
+<script type="text/babel" src="artboards/candy.jsx"></script>
+<script type="text/babel" src="artboards/vault.jsx"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+  const W = 1080;
+  const H = 680;
+
+  function App() {
+    return (
+      <DesignCanvas>
+        <DCSection
+          id="browse"
+          title="P-03 主浏览页 · Candy + Discord Blurple + Miller Columns"
+          subtitle="Discord Blurple (#5865F2) 主色 · 多栏列表逐级钻入 · 大小标在最前 · 一眼看清空间黑洞."
+        >
+          <DCArtboard id="main" label="主浏览页 — 多栏列表" width={W} height={H}>
+            <CandyArtboard />
+          </DCArtboard>
+        </DCSection>
+
+        <DCSection
+          id="vault"
+          title="P-04 保险箱"
+          subtitle="同一主色调下的安静角落. 删除后保留 7 天, 随时恢复."
+        >
+          <DCArtboard id="vault-candy" label="保险箱" width={620} height={500}>
+            <VaultArtboard theme="candy" />
+          </DCArtboard>
+        </DCSection>
+
+        <DCPostIt top={120} left={28} rotate={-3} width={210}>
+          基于你选定的方向 02:<br/>
+          · Discord Blurple 主色<br/>
+          · Miller Columns 多栏钻入<br/>
+          · 大小前置, 一眼看清谁大<br/><br/>
+          确认后我继续做扫描页 / 欢迎页 / 设置 / 删除确认 sheet.
+        </DCPostIt>
+      </DesignCanvas>
+    );
+  }
+
+  ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

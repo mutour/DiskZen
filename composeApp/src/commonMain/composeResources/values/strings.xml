@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DiskZen UI strings.
+  All user-facing strings live here so we can localize without code edits.
+  Keys: snake_case, grouped by feature.
+-->
+<resources>
+    <!-- ====== Brand ====== -->
+    <string name="app_name">DiskZen</string>
+    <string name="app_tagline">See what\'s eating your disk.</string>
+    <string name="app_version_label">v1.0</string>
+
+    <!-- ====== Window / TitleBar ====== -->
+    <string name="title_bar_default">DiskZen</string>
+    <string name="title_bar_with_root">DiskZen — %1$s</string>
+
+    <!-- ====== Menu Bar ====== -->
+    <string name="menu_file">File</string>
+    <string name="menu_open_folder">Open Folder…</string>
+    <string name="picker_title">Choose a Folder to Scan</string>
+
+    <!-- ====== Welcome Screen ====== -->
+    <string name="welcome_primary_action">Choose a Folder to Scan</string>
+    <string name="welcome_secondary_action">Scan Home Folder</string>
+    <string name="welcome_safety_note">Files you delete go to DiskZen Trash and can be restored within 7 days.</string>
+
+    <!-- ====== Sidebar ====== -->
+    <string name="sidebar_section_locations">位置</string>
+    <string name="sidebar_section_trash">回收站</string>
+    <string name="sidebar_loc_home">个人</string>
+    <string name="sidebar_loc_downloads">下载</string>
+    <string name="sidebar_loc_desktop">桌面</string>
+    <string name="sidebar_loc_documents">文档</string>
+    <string name="sidebar_loc_applications">应用程序</string>
+    <string name="sidebar_choose_folder">选择文件夹…</string>
+    <string name="sidebar_vault">保险箱</string>
+
+    <!-- ====== Browser / Hero ====== -->
+    <string name="hero_size_unit">GB</string>
+    <string name="hero_status">%1$d 项 · 扫描完成</string>
+    <string name="hero_search_placeholder">搜索</string>
+    <string name="hero_scanning_title">正在扫描…</string>
+    <string name="hero_scanning_hint">第一阶段读取直接子项, 不递归累加大小</string>
+
+    <!-- ====== Detail Panel ====== -->
+    <string name="detail_no_selection">未选中</string>
+    <string name="detail_meta_size">大小</string>
+    <string name="detail_meta_kind">类型</string>
+    <string name="detail_meta_modified">修改</string>
+    <string name="detail_smart_label">✦ 智能识别</string>
+    <string name="detail_smart_default">选中文件后此处显示类型识别提示.</string>
+    <string name="detail_smart_folder">项目文件夹, 含若干项 · M2 后会显示累计大小.</string>
+    <string name="detail_smart_video">视频文件, 通常较大, 删除前可在 Finder 中预览.</string>
+    <string name="detail_smart_archive">压缩包, 已解压可删.</string>
+    <string name="detail_smart_image">图像 / 设计稿.</string>
+    <string name="detail_smart_audio">音频文件.</string>
+    <string name="detail_smart_doc">文档 / 配置.</string>
+    <string name="detail_action_reveal">在 Finder 中显示</string>
+    <string name="detail_action_delete">移到保险箱</string>
+
+    <!-- ====== Shortcuts (UI) ====== -->
+    <string name="shortcut_delete">⌘⌫</string>
+
+    <!-- ====== Misc fallback ====== -->
+    <string name="placeholder_dash">—</string>
+
+    <!-- ====== Errors ====== -->
+    <string name="error_not_a_directory">所选路径不是目录: %1$s</string>
+    <string name="error_scan_failed">扫描失败: %1$s</string>
+    <string name="error_unknown">未知错误</string>
+</resources>
