@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.diskzen.PickMode
 import com.diskzen.domain.model.FileItem
 import com.diskzen.resources.Res
 import com.diskzen.resources.ctx_copy_path
@@ -72,7 +74,7 @@ fun FileRow(
     focused: Boolean,
     selected: Boolean,
     isAncestor: Boolean,
-    onClick: (additive: Boolean) -> Unit,
+    onClick: (mode: PickMode) -> Unit,
     onDelete: () -> Unit = {},
     onReveal: () -> Unit = {},
     onCopyPath: () -> Unit = {},
@@ -89,7 +91,7 @@ fun FileRow(
         else -> Color.Transparent
     }
 
-    var pendingMeta by remember { mutableStateOf(false) }
+    var pendingMode by remember { mutableStateOf(PickMode.Single) }
 
     val copyPathLabel = stringResource(Res.string.ctx_copy_path)
     val revealLabel = stringResource(Res.string.ctx_reveal_in_finder)
@@ -118,9 +120,14 @@ fun FileRow(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
-                        pendingMeta = currentEvent.keyboardModifiers.isMetaPressed
+                        val km = currentEvent.keyboardModifiers
+                        pendingMode = when {
+                            km.isShiftPressed -> PickMode.Range
+                            km.isMetaPressed -> PickMode.Toggle
+                            else -> PickMode.Single
+                        }
                         val up = waitForUpOrCancellation()
-                        if (up != null) onClick(pendingMeta)
+                        if (up != null) onClick(pendingMode)
                     }
                 }
                 .padding(horizontal = 8.dp),
@@ -219,7 +226,7 @@ private fun FileRowPreview() {
         modifiedMs = 1735000000_000L,
     )
     Box(modifier = Modifier.size(280.dp, 30.dp).background(DZ.ContentBg)) {
-        FileRow(item = mock, focused = false, selected = false, isAncestor = false, onClick = { _ -> })
+        FileRow(item = mock, focused = false, selected = false, isAncestor = false, onClick = { _: PickMode -> })
     }
 }
 
@@ -236,6 +243,6 @@ private fun FileRowFocusedPreview() {
         modifiedMs = 1735000000_000L,
     )
     Box(modifier = Modifier.size(280.dp, 30.dp).background(DZ.ContentBg)) {
-        FileRow(item = mock, focused = true, selected = false, isAncestor = false, onClick = { _ -> })
+        FileRow(item = mock, focused = true, selected = false, isAncestor = false, onClick = { _: PickMode -> })
     }
 }

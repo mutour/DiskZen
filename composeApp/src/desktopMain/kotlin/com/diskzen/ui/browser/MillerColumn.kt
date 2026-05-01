@@ -47,7 +47,7 @@ fun MillerColumn(
     /** 该列里"对应下一列的目录"的 path. 用于在父列中给已钻入项加浅蓝底, 提示用户当前路径. */
     childPath: java.nio.file.Path?,
     isLast: Boolean,
-    onPick: (item: com.diskzen.domain.model.FileItem, additive: Boolean) -> Unit,
+    onPick: (item: com.diskzen.domain.model.FileItem, mode: com.diskzen.PickMode) -> Unit,
     onDelete: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
     onReveal: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
     onCopyPath: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
@@ -119,7 +119,7 @@ fun MillerColumn(
                     focused = focusedId == item.id,
                     selected = selectedSet.contains(item.id),
                     isAncestor = childPath != null && item.path == childPath,
-                    onClick = { additive -> onPick(item, additive) },
+                    onClick = { mode -> onPick(item, mode) },
                     onDelete = { onDelete(item) },
                     onReveal = { onReveal(item) },
                     onCopyPath = { onCopyPath(item) },

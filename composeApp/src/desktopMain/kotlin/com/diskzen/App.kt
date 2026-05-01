@@ -145,15 +145,25 @@ fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
         { ev: KeyEvent ->
             when {
                 ev.type != KeyEventType.KeyDown -> false
-                // Esc: 取消正在进行的扫描 (无需 ⌘)
+                // Esc: 1) 关搜索 2) 取消扫描. 优先级 搜索 > 扫描.
                 !ev.isMetaPressed && ev.key == Key.Escape -> {
-                    if (app.scanning) { app.cancelScan(); true } else false
+                    when {
+                        app.searchActive -> { app.closeSearch(); true }
+                        app.scanning -> { app.cancelScan(); true }
+                        else -> false
+                    }
+                }
+                // Space: Quick Look 预览焦点项 (无 ⌘, 不在搜索框激活时)
+                !ev.isMetaPressed && ev.key == Key.Spacebar && !app.searchActive -> {
+                    app.focusedItem?.let { SystemActions.openQuickLook(it.path) }
+                    true
                 }
                 !ev.isMetaPressed -> false
                 ev.key == Key.One -> { app.leftCollapsed = !app.leftCollapsed; true }
                 ev.key == Key.Two -> { app.rightCollapsed = !app.rightCollapsed; true }
                 ev.key == Key.O -> { pickFolder(app, pickerTitle); true }
                 ev.key == Key.Comma -> { onOpenSettings(); true }
+                ev.key == Key.F -> { app.openSearch(); true }
                 ev.key == Key.Z -> { app.undo(); true }
                 ev.key == Key.Backspace || ev.key == Key.Delete -> {
                     val targets = if (app.selected.isNotEmpty()) {
@@ -235,7 +245,11 @@ fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
                             permissionDenied = app.error is AppError.PermissionDenied,
                             leftCollapsed = app.leftCollapsed,
                             rightCollapsed = app.rightCollapsed,
-                            onPickInColumn = { idx, item, additive -> app.pickInColumn(idx, item, additive) },
+                            onPickInColumn = { idx, item, mode -> app.pickInColumn(idx, item, mode) },
+                            searchActive = app.searchActive,
+                            searchQuery = app.searchQuery,
+                            onSearchQueryChange = { app.searchQuery = it },
+                            onSearchClose = { app.closeSearch() },
                             onResizeColumn = { idx, delta -> app.resizeColumnByDelta(idx, delta) },
                             onDelete = { app.softDelete(listOf(it)) },
                             onReveal = { SystemActions.revealInFinder(it.path) },

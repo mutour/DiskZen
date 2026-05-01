@@ -63,6 +63,15 @@ class AppState(private val scope: CoroutineScope) {
     var leftCollapsed by mutableStateOf(false)
     var rightCollapsed by mutableStateOf(false)
 
+    /** 搜索框激活态. ⌘F 打开, Esc 关闭. */
+    var searchActive by mutableStateOf(false)
+        private set
+    /** 当前过滤词. searchActive=false 时忽略. */
+    var searchQuery by mutableStateOf("")
+
+    fun openSearch() { searchActive = true }
+    fun closeSearch() { searchActive = false; searchQuery = "" }
+
     var scanning by mutableStateOf(false)
         private set
 
@@ -226,27 +235,44 @@ class AppState(private val scope: CoroutineScope) {
     /**
      * 用户在第 [colIndex] 列点击了 [item].
      *
-     * @param additive ⌘ 多选: 把 [item] toggle 进 selected 集合, 不钻入, 不动 focused.
-     *                 第一次 ⌘ 单击会把当前 focused 也加进来 (与设计稿原型一致).
-     * 普通单击 (additive=false): 设为 focused; 截断 [colIndex] 之后的所有列;
-     * 若是文件夹, 在右侧新加一列并启动扫描.
+     * @param mode  Single (普通单击, 钻入) / Toggle (⌘ 单击, 加入选中集合) /
+     *              Range (Shift 单击, 选 anchor → 当前 之间所有同列项)
+     *
+     * Range 与 anchor:
+     *   - 普通单击会把 anchor 设到 [item] (作为下次 Range 的起点)
+     *   - ⌘ 单击不动 anchor, 只 toggle
+     *   - Shift 单击使用 anchor → item 范围, 不动 anchor
      */
-    fun pickInColumn(colIndex: Int, item: FileItem, additive: Boolean = false) {
-        if (additive) {
-            if (selected.contains(item.id)) {
-                selected.remove(item.id)
-            } else {
-                // 第一次 ⌘ 单击: 把 focused 也加进来 (设计稿"selectedSet 自动包含 focused")
-                focusedItem?.id?.let { fid -> if (fid !in selected) selected.add(fid) }
-                selected.add(item.id)
+    fun pickInColumn(colIndex: Int, item: FileItem, mode: PickMode = PickMode.Single) {
+        when (mode) {
+            PickMode.Toggle -> {
+                if (selected.contains(item.id)) {
+                    selected.remove(item.id)
+                } else {
+                    focusedItem?.id?.let { fid -> if (fid !in selected) selected.add(fid) }
+                    selected.add(item.id)
+                }
+                return
             }
-            return
+            PickMode.Range -> {
+                val col = columns.getOrNull(colIndex) ?: return
+                val anchorId = selectionAnchor?.id ?: focusedItem?.id ?: return
+                val anchorIdx = col.items.indexOfFirst { it.id == anchorId }
+                val targetIdx = col.items.indexOfFirst { it.id == item.id }
+                if (anchorIdx < 0 || targetIdx < 0) return
+                val (lo, hi) = if (anchorIdx <= targetIdx) anchorIdx to targetIdx else targetIdx to anchorIdx
+                selected.clear()
+                for (i in lo..hi) selected.add(col.items[i].id)
+                focusedItem = item   // focused 跟到当前点击项, 详情面板能切
+                return
+            }
+            PickMode.Single -> { /* fallthrough */ }
         }
 
         focusedItem = item
+        selectionAnchor = item
         selected.clear()
 
-        // 截断右侧列
         while (columns.size > colIndex + 1) {
             scanJobs.remove(columns.lastIndex)?.cancel()
             columns.removeAt(columns.lastIndex)
@@ -259,6 +285,9 @@ class AppState(private val scope: CoroutineScope) {
             startColumnScan(columns.lastIndex)
         }
     }
+
+    /** Range 选择的 anchor — 普通单击时更新, ⌘ / Shift 不动. */
+    private var selectionAnchor: FileItem? = null
 
     /**
      * 用户拖拽分隔条时按增量更新. 用 delta 而不是绝对值, 因为
@@ -472,6 +501,9 @@ data class UndoSnapshot(
 
 /** 保险箱排序字段. */
 enum class VaultSortKey { Name, Size, Deleted, Remaining }
+
+/** 行点击模式. */
+enum class PickMode { Single, Toggle, Range }
 
 /** 扫描进度 — 单列粒度. */
 data class ScanProgress(

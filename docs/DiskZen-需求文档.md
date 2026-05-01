@@ -6,7 +6,7 @@
 | 产品定位    | macOS 端可视化磁盘清理工具, 支持安全恢复    |
 | 文档版本    | v0.1                                       |
 | 更新日期    | 2026-05-01                                 |
-| 负责人      | King                                       |
+| 负责人      | DiskZen Contributors                       |
 | 技术栈      | Kotlin + Compose Multiplatform for Desktop |
 
 ---

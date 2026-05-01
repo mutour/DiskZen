@@ -82,9 +82,14 @@ fun BrowserScreen(
     permissionDenied: Boolean,
     leftCollapsed: Boolean,
     rightCollapsed: Boolean,
-    onPickInColumn: (Int, FileItem, additive: Boolean) -> Unit,
+    onPickInColumn: (Int, FileItem, com.diskzen.PickMode) -> Unit,
     /** 拖拽分隔条时按增量更新 (delta, 不是绝对宽度). */
     onResizeColumn: (colIndex: Int, delta: androidx.compose.ui.unit.Dp) -> Unit = { _, _ -> },
+    /** 搜索状态 + 回调. */
+    searchActive: Boolean = false,
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    onSearchClose: () -> Unit = {},
     onDelete: (FileItem) -> Unit = {},
     onReveal: (FileItem) -> Unit = {},
     onCopyPath: (FileItem) -> Unit = {},
@@ -133,6 +138,10 @@ fun BrowserScreen(
             columns = columns,
             scanning = scanning,
             progress = progress,
+            searchActive = searchActive,
+            searchQuery = searchQuery,
+            onSearchQueryChange = onSearchQueryChange,
+            onSearchClose = onSearchClose,
             onCancelScan = onCancelScan,
         )
 
@@ -153,23 +162,24 @@ fun BrowserScreen(
             ) {
                 columns.forEachIndexed { index, col ->
                     val width = columnWidths.getOrElse(index) { 224.dp }
-                    // 该列里"通往下一列"的项 — 用于父列高亮已钻入项
                     val childPath = columns.getOrNull(index + 1)?.parentPath
+                    // 搜索激活时按 query 子串过滤当前列
+                    val filteredCol = if (searchActive && searchQuery.isNotBlank()) {
+                        col.copy(items = col.items.filter { it.name.contains(searchQuery, ignoreCase = true) })
+                    } else col
                     MillerColumn(
-                        column = col,
+                        column = filteredCol,
                         width = width,
                         focusedId = focusedId,
                         selectedSet = selected,
                         childPath = childPath,
                         isLast = index == columns.lastIndex,
-                        onPick = { item, additive -> onPickInColumn(index, item, additive) },
+                        onPick = { item, mode -> onPickInColumn(index, item, mode) },
                         onDelete = onDelete,
                         onReveal = onReveal,
                         onCopyPath = onCopyPath,
                         onOpenInTerminal = onOpenInTerminal,
                     )
-                    // 列与列之间: 可拖拽分隔条. 直接传增量给 AppState, 别在这里加,
-                    // 否则高频拖拽 callback 用 capture 的 width 会丢帧.
                     ColumnResizer(
                         onResize = { delta -> onResizeColumn(index, delta) },
                     )
@@ -211,6 +221,10 @@ private fun HeroStrip(
     columns: List<ColumnData>,
     scanning: Boolean,
     progress: ScanProgress?,
+    searchActive: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchClose: () -> Unit,
     onCancelScan: () -> Unit,
 ) {
     val rootCol = columns.firstOrNull()
@@ -236,8 +250,15 @@ private fun HeroStrip(
             )
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        // 搜索占位 + 当前路径行
-        BreadcrumbAndSearch(rootName = rootName, columns = columns)
+        if (searchActive) {
+            SearchBar(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange,
+                onClose = onSearchClose,
+            )
+        } else {
+            BreadcrumbAndSearch(rootName = rootName, columns = columns)
+        }
 
         Spacer(Modifier.height(12.dp))
 
@@ -512,7 +533,7 @@ private fun BrowserScreenPreview() {
             permissionDenied = false,
             leftCollapsed = false,
             rightCollapsed = false,
-            onPickInColumn = { _, _, _ -> },
+            onPickInColumn = { _, _, _: com.diskzen.PickMode -> },
         )
     }
 }

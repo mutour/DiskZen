@@ -4,18 +4,32 @@ build/
 !gradle/wrapper/gradle-wrapper.jar
 !gradle/wrapper/gradle-wrapper.properties
 
-# IDEA
+# Kotlin
+.kotlin/
+
+# IDEA / IntelliJ / Android Studio
 .idea/
 *.iml
 *.ipr
 *.iws
+
+# VS Code
+.vscode/
 
 # macOS
 .DS_Store
 
 # Local
 local.properties
+*.local
 
 # Logs
 *.log
 logs/
+
+# 应用图标 (用户本地脚本生成, 不入库 — 用 scripts/install-icon.sh 重新生成)
+composeApp/icon.icns
+
+# 用户提供的资源 (占位 PNG 入库, 真图由用户脚本本地生成不提交)
+# 取消注释下一行以避免把真 logo 入库:
+# composeApp/src/desktopMain/resources/app-icon.png

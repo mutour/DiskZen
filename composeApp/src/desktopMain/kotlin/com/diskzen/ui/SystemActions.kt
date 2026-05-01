@@ -46,4 +46,18 @@ object SystemActions {
             // 忽略
         }
     }
+
+    /**
+     * macOS Quick Look — 弹原生预览窗口 (空格在 Finder 一样的体验).
+     * 命令: `qlmanage -p <path>`. 阻塞直到关闭, 所以异步起.
+     */
+    fun openQuickLook(path: Path) {
+        try {
+            ProcessBuilder("qlmanage", "-p", path.toString())
+                .redirectErrorStream(true)
+                .start()
+        } catch (_: Throwable) {
+            // 忽略 (非 macOS / 没装 qlmanage 直接吞)
+        }
+    }
 }

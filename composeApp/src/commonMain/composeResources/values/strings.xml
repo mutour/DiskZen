@@ -44,6 +44,9 @@
     <string name="hero_scanning_hint">第一阶段读取直接子项, 不递归累加大小</string>
     <string name="hero_top_items_caption">占空间最多的项</string>
     <string name="hero_top_items_tooltip">%1$s · %2$s</string>
+    <string name="search_placeholder">在当前列搜索…</string>
+    <string name="search_close">关闭搜索 (Esc)</string>
+    <string name="search_no_match">没有匹配项</string>
 
     <!-- ====== Detail Panel ====== -->
     <string name="detail_no_selection">未选中</string>
