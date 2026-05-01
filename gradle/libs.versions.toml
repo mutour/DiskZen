@@ -4,6 +4,9 @@
 kotlin = "2.3.21"
 # CMP 1.10 自带 Compose Hot Reload, K2 默认.
 compose = "1.10.0"
+# material-icons-extended 在 CMP 1.7 之后停发, 用 1.7.3 (最后一版) 与 1.10 主库混用.
+# 这个 artifact 主要是 ImageVector 数据, ImageVector API 自 Compose 1.0 没变, 兼容.
+materialIconsExtended = "1.7.3"
 coroutines = "1.10.2"
 serialization = "1.10.0"
 slf4j = "2.0.16"
@@ -23,6 +26,7 @@ compose-components-resources = { module = "org.jetbrains.compose.components:comp
 # 别名故意不叫 compose-ui-* 系列, 避免与 compose-ui 形成前缀重叠 (Gradle 9.4 能处理,
 # 但避开它就完全没歧义).
 compose-preview = { module = "org.jetbrains.compose.ui:ui-tooling-preview", version.ref = "compose" }
+material-icons-extended = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "materialIconsExtended" }
 
 # 协程 + 序列化 + 日志
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }

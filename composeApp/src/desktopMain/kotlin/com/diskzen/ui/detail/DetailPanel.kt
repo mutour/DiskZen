@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.diskzen.domain.model.FileItem
+import com.diskzen.domain.smart.SmartRecognition
 import com.diskzen.resources.Res
 import com.diskzen.resources.detail_action_delete
 import com.diskzen.resources.detail_action_reveal
@@ -34,21 +35,13 @@ import com.diskzen.resources.detail_meta_kind
 import com.diskzen.resources.detail_meta_modified
 import com.diskzen.resources.detail_meta_size
 import com.diskzen.resources.detail_no_selection
-import com.diskzen.resources.detail_smart_archive
-import com.diskzen.resources.detail_smart_audio
-import com.diskzen.resources.detail_smart_default
-import com.diskzen.resources.detail_smart_doc
-import com.diskzen.resources.detail_smart_folder
-import com.diskzen.resources.detail_smart_image
 import com.diskzen.resources.detail_smart_label
-import com.diskzen.resources.detail_smart_video
 import com.diskzen.resources.placeholder_dash
 import com.diskzen.resources.shortcut_delete
 import com.diskzen.ui.icons.KindGlyph
 import com.diskzen.ui.theme.DZ
 import com.diskzen.ui.theme.FileKind
 import com.diskzen.ui.theme.formatBytes
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import java.nio.file.Paths
@@ -143,7 +136,7 @@ fun DetailPanel(
                     letterSpacing = 0.5.sp,
                 )
                 Spacer(Modifier.height(4.dp))
-                val tipRes = focused?.kind?.let(::tipForKind) ?: Res.string.detail_smart_default
+                val tipRes = SmartRecognition.describe(focused)
                 Text(
                     text = stringResource(tipRes),
                     fontSize = 11.sp,
@@ -165,15 +158,6 @@ fun DetailPanel(
             enabled = focused != null,
         ) { focused?.let { onDelete(it) } }
     }
-}
-
-private fun tipForKind(kind: FileKind): StringResource = when (kind) {
-    FileKind.Folder -> Res.string.detail_smart_folder
-    FileKind.Video -> Res.string.detail_smart_video
-    FileKind.Archive -> Res.string.detail_smart_archive
-    FileKind.Image -> Res.string.detail_smart_image
-    FileKind.Doc -> Res.string.detail_smart_doc
-    FileKind.Audio -> Res.string.detail_smart_audio
 }
 
 @Composable

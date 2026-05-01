@@ -28,6 +28,7 @@ import com.diskzen.resources.app_tagline
 import com.diskzen.resources.welcome_primary_action
 import com.diskzen.resources.welcome_safety_note
 import com.diskzen.resources.welcome_secondary_action
+import com.diskzen.ui.icons.AppLogo
 import com.diskzen.ui.theme.DZ
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -55,19 +56,11 @@ fun WelcomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(40.dp),
         ) {
-            // Logo (Blurple 圆角方块, 内嵌白方块)
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .shadow(elevation = 14.dp, shape = RoundedCornerShape(16.dp), clip = false)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(DZ.Blurple),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(Color.White),
-                )
-            }
+            // Logo — 真图存在则展示, 否则回退占位方块
+            AppLogo(
+                size = 88.dp,
+                modifier = Modifier.shadow(elevation = 18.dp, shape = RoundedCornerShape(20.dp), clip = false),
+            )
             Spacer(Modifier.height(20.dp))
             Text(
                 text = stringResource(Res.string.app_name),

@@ -2,14 +2,20 @@ package com.diskzen.ui.browser
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,110 +33,198 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.diskzen.ColumnData
+import com.diskzen.ScanProgress
 import com.diskzen.domain.model.FileItem
+import com.diskzen.domain.scan.SortKey
+import com.diskzen.domain.scan.SortOrder
 import com.diskzen.resources.Res
 import com.diskzen.resources.hero_scanning_hint
 import com.diskzen.resources.hero_scanning_title
 import com.diskzen.resources.hero_search_placeholder
 import com.diskzen.resources.hero_size_unit
 import com.diskzen.resources.hero_status
+import com.diskzen.resources.hero_top_items_caption
+import com.diskzen.resources.hero_top_items_tooltip
 import com.diskzen.resources.placeholder_dash
+import com.diskzen.resources.action_cancel_scan
+import com.diskzen.resources.scan_progress_count
+import com.diskzen.resources.scan_progress_path
 import com.diskzen.ui.icons.DZIcon
 import com.diskzen.ui.theme.DZ
 import com.diskzen.ui.theme.FileKind
+import com.diskzen.ui.theme.formatBytes
 import com.diskzen.ui.theme.kindColor
+import com.diskzen.ui.toolbar.ContentToolbar
+import com.diskzen.ui.toolbar.SortMenu
 import org.jetbrains.compose.resources.stringResource
-import androidx.compose.ui.tooling.preview.Preview
 import java.nio.file.Paths
 
 /**
- * 主浏览页 (PRD P-03 / DESIGN.md 4 / 7).
- * 由 hero (面包屑 + 总量 + 类型条) 与多栏列表组成.
+ * 主浏览页.
  *
- * M1 入参:
- *  - columns: 当前已展开的列
- *  - rootName: 顶部面包屑首段, 例如 "开发"
- *  - focusedId / selected: 选中状态
+ * 结构: Toolbar (折叠按钮 + 标题) → Hero (面包屑 + 数字 + 类型条) → 多栏列表.
+ *
+ * Miller 钻入: 单击文件夹 → AppState 在 columns 末尾追加新列 → 这里把所有列横向铺开.
  */
 @Composable
 fun BrowserScreen(
     columns: List<ColumnData>,
+    columnWidths: List<androidx.compose.ui.unit.Dp>,
     rootName: String,
     focusedId: String?,
     selected: Set<String>,
     scanning: Boolean,
-    onPick: (FileItem) -> Unit,
+    progress: ScanProgress?,
+    permissionDenied: Boolean,
+    leftCollapsed: Boolean,
+    rightCollapsed: Boolean,
+    onPickInColumn: (Int, FileItem, additive: Boolean) -> Unit,
+    /** 拖拽分隔条时按增量更新 (delta, 不是绝对宽度). */
+    onResizeColumn: (colIndex: Int, delta: androidx.compose.ui.unit.Dp) -> Unit = { _, _ -> },
     onDelete: (FileItem) -> Unit = {},
     onReveal: (FileItem) -> Unit = {},
+    onCopyPath: (FileItem) -> Unit = {},
+    onOpenInTerminal: (FileItem) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onDismissBanner: () -> Unit = {},
+    onToggleLeft: () -> Unit = {},
+    onToggleRight: () -> Unit = {},
+    onCancelScan: () -> Unit = {},
+    sortKey: SortKey = SortKey.Size,
+    sortOrder: SortOrder = SortOrder.Desc,
+    onSortChange: (SortKey, SortOrder) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    val crumbs = buildBreadcrumb(columns, rootName, focusedId)
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(16.dp))
             .background(DZ.ContentBg),
     ) {
-        // ── Hero strip ───────────────────────────────────────
-        HeroStrip(rootName = rootName, columns = columns, focusedId = focusedId)
+        // 顶部 toolbar (折叠 + 标题 + 排序)
+        Row(
+            modifier = Modifier.fillMaxWidth().background(DZ.ContentBg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ContentToolbar(
+                title = crumbs.joinToString("  ›  "),
+                leftCollapsed = leftCollapsed,
+                rightCollapsed = rightCollapsed,
+                onToggleLeft = onToggleLeft,
+                onToggleRight = onToggleRight,
+                modifier = Modifier.weight(1f),
+            )
+            SortMenu(
+                current = sortKey to sortOrder,
+                onChange = onSortChange,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+        }
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(DZ.Border))
 
-        // ── 多栏列表 ────────────────────────────────────────
+        HeroStrip(
+            rootName = rootName,
+            columns = columns,
+            scanning = scanning,
+            progress = progress,
+            onCancelScan = onCancelScan,
+        )
+
+        if (permissionDenied) {
+            com.diskzen.ui.banner.PermissionBanner(
+                onOpenSettings = onOpenSettings,
+                onDismiss = onDismissBanner,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+
+        // 多列列表
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (scanning && columns.isEmpty()) {
-                ScanningPlaceholder()
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .horizontalScroll(rememberScrollState()),
-                ) {
-                    columns.forEachIndexed { index, col ->
-                        MillerColumn(
-                            column = col,
-                            focusedId = focusedId,
-                            selectedSet = selected,
-                            isLast = index == columns.lastIndex,
-                            onPick = onPick,
-                            onDelete = onDelete,
-                            onReveal = onReveal,
-                        )
-                        if (index != columns.lastIndex) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .width(1.dp)
-                                    .background(DZ.Border),
-                            )
-                        }
-                    }
-                    // 尾部留白 (设计稿在最后一列后有 #FAFAFA 灰条)
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFFFAFAFA)))
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(rememberScrollState()),
+            ) {
+                columns.forEachIndexed { index, col ->
+                    val width = columnWidths.getOrElse(index) { 224.dp }
+                    // 该列里"通往下一列"的项 — 用于父列高亮已钻入项
+                    val childPath = columns.getOrNull(index + 1)?.parentPath
+                    MillerColumn(
+                        column = col,
+                        width = width,
+                        focusedId = focusedId,
+                        selectedSet = selected,
+                        childPath = childPath,
+                        isLast = index == columns.lastIndex,
+                        onPick = { item, additive -> onPickInColumn(index, item, additive) },
+                        onDelete = onDelete,
+                        onReveal = onReveal,
+                        onCopyPath = onCopyPath,
+                        onOpenInTerminal = onOpenInTerminal,
+                    )
+                    // 列与列之间: 可拖拽分隔条. 直接传增量给 AppState, 别在这里加,
+                    // 否则高频拖拽 callback 用 capture 的 width 会丢帧.
+                    ColumnResizer(
+                        onResize = { delta -> onResizeColumn(index, delta) },
+                    )
                 }
+                // 末尾灰条 (设计稿)
+                Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFFFAFAFA)))
             }
         }
     }
 }
 
+/** 面包屑: rootName + 中间各列 + 末尾 focused. */
+private fun buildBreadcrumb(
+    columns: List<ColumnData>,
+    rootName: String,
+    focusedId: String?,
+): List<String> {
+    if (columns.isEmpty()) return listOf(rootName.ifEmpty { "—" })
+    val crumbs = mutableListOf<String>()
+    crumbs += rootName.ifEmpty { columns.first().parentName }
+    for (i in 1 until columns.size) crumbs += columns[i].parentName
+    val focusedName = columns.firstNotNullOfOrNull { col ->
+        col.items.firstOrNull { it.id == focusedId }?.name
+    }
+    if (focusedName != null && crumbs.lastOrNull() != focusedName) {
+        crumbs += focusedName
+    }
+    return crumbs
+}
+
 /**
- * Hero 顶部条 (DESIGN.md 第 3 节示意图).
- * 包含面包屑、搜索占位、总容量 + 类型分布横条.
+ * Hero 顶部条.
+ * 扫描中: 显示进度文本.
+ * 扫描完: 显示总容量 + 类型分布横条.
  */
 @Composable
 private fun HeroStrip(
     rootName: String,
     columns: List<ColumnData>,
-    focusedId: String?,
+    scanning: Boolean,
+    progress: ScanProgress?,
+    onCancelScan: () -> Unit,
 ) {
-    val total: Long = columns.firstOrNull()?.items?.sumOf { it.size } ?: 0
-    val groups: List<Pair<FileKind, Long>> =
-        columns.firstOrNull()?.items
-            ?.groupBy { it.kind }
-            ?.mapValues { (_, list) -> list.sumOf { it.size } }
-            ?.toList()
-            ?.sortedByDescending { it.second }
-            ?: emptyList()
+    val rootCol = columns.firstOrNull()
+    val total: Long = rootCol?.items?.sumOf { it.size } ?: 0L
+    val anyPending = rootCol?.items?.any { it.sizePending } == true
+
+    // Top-N 占用项 (替代之前 by-kind 聚合那种"99% 都是 Folder 类型"的废话):
+    // 取按 size 降序的前 8 个 size > 0 的 item, 每个一个段, 颜色按 kind. 剩余的合并成一段.
+    val (topItems, otherSize) = remember(rootCol?.items) {
+        val items = rootCol?.items?.filter { it.size > 0 }?.sortedByDescending { it.size } ?: emptyList()
+        val top = items.take(8)
+        val remaining = items.drop(8).sumOf { it.size }
+        top to remaining
+    }
 
     Column(
         modifier = Modifier
@@ -138,73 +234,85 @@ private fun HeroStrip(
                     listOf(DZ.Blurple.copy(alpha = 0.06f), Color(0xFFF4F2FF)),
                 ),
             )
-            .border(width = 1.dp, color = DZ.Border)
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        // 面包屑 + 搜索
-        BreadcrumbRow(rootName = rootName, columns = columns, focusedId = focusedId)
+        // 搜索占位 + 当前路径行
+        BreadcrumbAndSearch(rootName = rootName, columns = columns)
+
         Spacer(Modifier.height(12.dp))
-        // 总量 + 类型条
-        Row(verticalAlignment = Alignment.Bottom) {
-            Column {
-                Row(verticalAlignment = Alignment.Bottom) {
+
+        // 给数字区固定最小高度, 避免扫描中 (短文字) → 完成 (大数字) 切换时整个 hero 抖动
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.defaultMinSize(minHeight = 64.dp)) {
+            Column(modifier = Modifier.defaultMinSize(minHeight = 60.dp)) {
+                if (scanning || anyPending) {
+                    // 扫描中: 显示进度
                     Text(
-                        text = "%.1f".format(total.toDouble() / (1024.0 * 1024 * 1024)),
-                        fontSize = 36.sp,
+                        text = stringResource(Res.string.hero_scanning_title),
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-1.2).sp,
                         color = DZ.Blurple,
-                        fontFamily = DZ.FontMono,
+                        letterSpacing = (-0.6).sp,
                     )
+                    val count = progress?.scannedCount ?: rootCol?.items?.size ?: 0
                     Text(
-                        text = " " + stringResource(Res.string.hero_size_unit),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        text = stringResource(Res.string.scan_progress_count, count),
+                        fontSize = 11.sp,
                         color = DZ.TextMuted,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    progress?.currentPath?.let { p ->
+                        Text(
+                            text = stringResource(Res.string.scan_progress_path, p),
+                            fontSize = 10.5.sp,
+                            color = DZ.TextFaint,
+                            fontFamily = DZ.FontMono,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    // 完成: 显示总容量
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "%.1f".format(total.toDouble() / (1024.0 * 1024 * 1024)),
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.2).sp,
+                            color = DZ.Blurple,
+                            fontFamily = DZ.FontMono,
+                        )
+                        Text(
+                            text = " " + stringResource(Res.string.hero_size_unit),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = DZ.TextMuted,
+                        )
+                    }
+                    val totalCount = rootCol?.items?.size ?: 0
+                    Text(
+                        text = stringResource(Res.string.hero_status, totalCount),
+                        fontSize = 11.sp,
+                        color = DZ.TextMuted,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-                val totalCount = columns.firstOrNull()?.items?.size ?: 0
-                Text(
-                    text = stringResource(Res.string.hero_status, totalCount),
-                    fontSize = 11.sp,
-                    color = DZ.TextMuted,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
             }
+
             Spacer(Modifier.width(18.dp))
-            // 类型分布横条
-            if (total > 0 && groups.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(22.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.04f)),
-                ) {
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        groups.forEach { (kind, value) ->
-                            val pct = value.toFloat() / total.toFloat()
-                            if (pct > 0f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .weight(pct)
-                                        .background(kindColor(kind)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (pct > 0.18f) {
-                                        Text(
-                                            text = "${(pct * 100).toInt()}%",
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+
+            // 扫描中: 显示取消按钮
+            if (scanning || anyPending) {
+                CancelScanButton(onClick = onCancelScan)
+                Spacer(Modifier.weight(1f))
+            }
+            // Top-N 占用条 — 完成态才显示
+            else if (total > 0 && topItems.isNotEmpty() && !anyPending) {
+                TopItemsBar(
+                    topItems = topItems,
+                    otherSize = otherSize,
+                    total = total,
+                    modifier = Modifier.weight(1f),
+                )
             } else {
                 Spacer(modifier = Modifier.weight(1f))
             }
@@ -212,26 +320,129 @@ private fun HeroStrip(
     }
 }
 
+/**
+ * Top-N 占用条. 每段 = 一个具体 item, 颜色按 kind, 宽度按 size 比例.
+ * 段 hover 显示 tooltip (item 名 + 大小). 段中心不再写百分比 (那是噪音).
+ */
 @Composable
-private fun BreadcrumbRow(
+private fun TopItemsBar(
+    topItems: List<FileItem>,
+    otherSize: Long,
+    total: Long,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = stringResource(Res.string.hero_top_items_caption),
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = DZ.TextFaint,
+            letterSpacing = 0.5.sp,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color.Black.copy(alpha = 0.04f)),
+        ) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                topItems.forEach { item ->
+                    val pct = item.size.toFloat() / total.toFloat()
+                    if (pct > 0f) {
+                        TopItemSegment(
+                            item = item,
+                            weight = pct,
+                            color = kindColor(item.kind),
+                        )
+                    }
+                }
+                if (otherSize > 0) {
+                    val pct = otherSize.toFloat() / total.toFloat()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .weight(pct)
+                            .background(DZ.TextFaint.copy(alpha = 0.4f)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.TopItemSegment(
+    item: FileItem,
+    weight: Float,
+    color: Color,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .weight(weight)
+            .background(if (isHovered) color.copy(alpha = 0.85f) else color)
+            .hoverable(interaction),
+        contentAlignment = Alignment.Center,
+    ) {
+        // hover 时浮出小气泡 (item 名 + 大小); 不 hover 不显示, 节省视觉噪音
+        if (isHovered) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        Res.string.hero_top_items_tooltip,
+                        item.name,
+                        formatBytes(item.size),
+                    ),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CancelScanButton(onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.White)
+            .border(width = 1.dp, color = DZ.BorderStrong, shape = RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.action_cancel_scan),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = DZ.TextMuted,
+        )
+    }
+}
+
+@Composable
+private fun BreadcrumbAndSearch(
     rootName: String,
     columns: List<ColumnData>,
-    focusedId: String?,
 ) {
-    // 面包屑路径: rootName + 中间各栏的 parent + 末尾 focused 名称 (若有)
     val placeholderDash = stringResource(Res.string.placeholder_dash)
     val crumbs = mutableListOf<String>()
-    crumbs += rootName.ifEmpty { columns.firstOrNull()?.parent ?: placeholderDash }
-    for ((i, col) in columns.withIndex()) {
-        if (i == 0) continue
-        crumbs += col.parent
-    }
-    val focusedName: String? = columns.firstNotNullOfOrNull { col ->
-        col.items.firstOrNull { it.id == focusedId }?.name
-    }
-    if (focusedName != null && (columns.size > 1 || crumbs.last() != focusedName)) {
-        crumbs += focusedName
-    }
+    crumbs += rootName.ifEmpty { columns.firstOrNull()?.parentName ?: placeholderDash }
+    for (i in 1 until columns.size) crumbs += columns[i].parentName
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         crumbs.forEachIndexed { i, s ->
@@ -259,7 +470,6 @@ private fun BreadcrumbRow(
             if (i != crumbs.lastIndex) Spacer(Modifier.width(4.dp))
         }
         Spacer(Modifier.weight(1f))
-        // 搜索占位 (M2/M3 才接入)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -279,26 +489,6 @@ private fun BreadcrumbRow(
     }
 }
 
-@Composable
-private fun ScanningPlaceholder() {
-    Box(
-        modifier = Modifier.fillMaxSize().background(DZ.ContentBg),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = stringResource(Res.string.hero_scanning_title),
-                fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DZ.Text,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = stringResource(Res.string.hero_scanning_hint),
-                fontSize = 11.sp, color = DZ.TextMuted,
-            )
-        }
-    }
-}
-
 // ────────── Preview ──────────
 @Preview
 @Composable
@@ -306,20 +496,23 @@ private fun BrowserScreenPreview() {
     val mockItems = listOf(
         previewFile("node_modules", FileKind.Folder, 62L * 1024 * 1024 * 1024, isDir = true),
         previewFile("DerivedData", FileKind.Folder, 28L * 1024 * 1024 * 1024, isDir = true),
-        previewFile(".git", FileKind.Folder, 14L * 1024 * 1024 * 1024, isDir = true),
         previewFile("产品发布会.mov", FileKind.Video, 9L * 1024 * 1024 * 1024 + 800L * 1024 * 1024),
-        previewFile("backup-2025-12.zip", FileKind.Archive, 5L * 1024 * 1024 * 1024 + 200L * 1024 * 1024),
-        previewFile("设计稿合集.psd", FileKind.Image, 3L * 1024 * 1024 * 1024 + 600L * 1024 * 1024),
+        previewFile("backup.zip", FileKind.Archive, 5L * 1024 * 1024 * 1024 + 200L * 1024 * 1024),
     )
-    val column = ColumnData(parent = "开发", items = mockItems)
+    val column = ColumnData(parentPath = Paths.get("/preview"), parentName = "开发", items = mockItems)
     Box(modifier = Modifier.size(880.dp, 600.dp).background(DZ.ContentBg)) {
         BrowserScreen(
             columns = listOf(column),
+            columnWidths = listOf(224.dp),
             rootName = "开发",
             focusedId = null,
             selected = emptySet(),
             scanning = false,
-            onPick = {},
+            progress = null,
+            permissionDenied = false,
+            leftCollapsed = false,
+            rightCollapsed = false,
+            onPickInColumn = { _, _, _ -> },
         )
     }
 }

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -39,17 +41,28 @@ import com.diskzen.ui.theme.DZ
 @Composable
 fun MillerColumn(
     column: ColumnData,
+    width: androidx.compose.ui.unit.Dp,
     focusedId: String?,
     selectedSet: Set<String>,
+    /** 该列里"对应下一列的目录"的 path. 用于在父列中给已钻入项加浅蓝底, 提示用户当前路径. */
+    childPath: java.nio.file.Path?,
     isLast: Boolean,
-    onPick: (item: com.diskzen.domain.model.FileItem) -> Unit,
+    onPick: (item: com.diskzen.domain.model.FileItem, additive: Boolean) -> Unit,
     onDelete: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
     onReveal: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
+    onCopyPath: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
+    onOpenInTerminal: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    // 钻入到不同目录时, 列表滚到第一项, 避免之前列在中间位置导致用户看不到顶
+    val listState = rememberLazyListState()
+    LaunchedEffect(column.parentPath) {
+        listState.scrollToItem(0)
+    }
+
     Column(
         modifier = modifier
-            .width(DZ.MillerColumnWidth)
+            .width(width)
             .fillMaxHeight()
             .background(DZ.ContentBg),
     ) {
@@ -65,7 +78,7 @@ fun MillerColumn(
             DZIcon.Folder(9.dp, DZ.TextMuted)
             Spacer(Modifier.width(6.dp))
             Text(
-                text = column.parent,
+                text = column.parentName,
                 modifier = Modifier.weight(1f),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -93,6 +106,7 @@ fun MillerColumn(
 
         // 列表
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -104,12 +118,14 @@ fun MillerColumn(
                     item = item,
                     focused = focusedId == item.id,
                     selected = selectedSet.contains(item.id),
-                    onClick = { onPick(item) },
+                    isAncestor = childPath != null && item.path == childPath,
+                    onClick = { additive -> onPick(item, additive) },
                     onDelete = { onDelete(item) },
                     onReveal = { onReveal(item) },
+                    onCopyPath = { onCopyPath(item) },
+                    onOpenInTerminal = { onOpenInTerminal(item) },
                 )
             }
         }
     }
-
 }

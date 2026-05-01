@@ -32,6 +32,7 @@
     <string name="sidebar_loc_desktop">桌面</string>
     <string name="sidebar_loc_documents">文档</string>
     <string name="sidebar_loc_applications">应用程序</string>
+    <string name="sidebar_loc_root">全盘</string>
     <string name="sidebar_choose_folder">选择文件夹…</string>
     <string name="sidebar_vault">保险箱</string>
 
@@ -41,6 +42,8 @@
     <string name="hero_search_placeholder">搜索</string>
     <string name="hero_scanning_title">正在扫描…</string>
     <string name="hero_scanning_hint">第一阶段读取直接子项, 不递归累加大小</string>
+    <string name="hero_top_items_caption">占空间最多的项</string>
+    <string name="hero_top_items_tooltip">%1$s · %2$s</string>
 
     <!-- ====== Detail Panel ====== -->
     <string name="detail_no_selection">未选中</string>
@@ -64,8 +67,111 @@
     <!-- ====== Misc fallback ====== -->
     <string name="placeholder_dash">—</string>
 
-    <!-- ====== Errors ====== -->
+    <!-- ====== Errors / Banners ====== -->
     <string name="error_not_a_directory">所选路径不是目录: %1$s</string>
     <string name="error_scan_failed">扫描失败: %1$s</string>
     <string name="error_unknown">未知错误</string>
+
+    <string name="banner_permission_title">需要"完全磁盘访问"权限</string>
+    <string name="banner_permission_body">DiskZen 没有读取此目录的权限. 请到 系统设置 → 隐私与安全 → 完全磁盘访问 中授权.</string>
+    <string name="banner_permission_open">打开系统设置</string>
+    <string name="banner_dismiss">知道了</string>
+
+    <!-- ====== Toast / Undo ====== -->
+    <string name="toast_deleted_single">已移到保险箱 · %1$s</string>
+    <string name="toast_deleted_batch">已移到保险箱 · %1$d 项</string>
+    <string name="toast_undo">撤回</string>
+
+    <!-- ====== Loading ====== -->
+    <string name="hint_size_pending">计算中…</string>
+
+    <!-- ====== Disk Panel ====== -->
+    <string name="disk_section_title">磁盘</string>
+    <string name="disk_used_of_total">%1$s / %2$s 已用</string>
+
+    <!-- ====== Scan Progress ====== -->
+    <string name="scan_progress_count">已扫 %1$d 项</string>
+    <string name="scan_progress_path">正在: %1$s</string>
+
+    <!-- ====== Toolbar ====== -->
+    <string name="toolbar_collapse_left">折叠侧栏 ⌘1</string>
+    <string name="toolbar_collapse_right">折叠详情面板 ⌘2</string>
+
+    <!-- ====== Context Menu ====== -->
+    <string name="ctx_copy_path">拷贝路径</string>
+    <string name="ctx_reveal_in_finder">在 Finder 中显示</string>
+    <string name="ctx_open_in_terminal">在终端中打开</string>
+    <string name="ctx_move_to_vault">移到保险箱</string>
+
+    <!-- ====== Vault ====== -->
+    <string name="vault_title">保险箱</string>
+    <string name="vault_back">← 返回文件浏览</string>
+    <string name="vault_empty_all">清空保险箱</string>
+    <string name="vault_status">%1$d 项 · 共 %2$s</string>
+    <string name="vault_status_empty">保险箱为空</string>
+    <string name="vault_col_name">名称</string>
+    <string name="vault_col_origin">原路径</string>
+    <string name="vault_col_size">大小</string>
+    <string name="vault_col_deleted">删除时间</string>
+    <string name="vault_col_remaining">剩余</string>
+    <string name="vault_action_restore">恢复</string>
+    <string name="vault_remaining_days">%1$d 天</string>
+    <string name="vault_remaining_never">永久保留</string>
+    <string name="vault_confirm_empty">确定永久删除保险箱里的全部 %1$d 项? 此操作不可撤回.</string>
+    <string name="vault_confirm_yes">是, 全部删除</string>
+    <string name="vault_confirm_no">取消</string>
+    <string name="vault_action_purge">永久删除</string>
+    <string name="vault_action_reveal">在 Finder 中显示</string>
+    <string name="vault_sort_deleted_desc">删除时间 (新→旧)</string>
+    <string name="vault_sort_deleted_asc">删除时间 (旧→新)</string>
+    <string name="vault_sort_name_asc">名称 (A→Z)</string>
+    <string name="vault_sort_name_desc">名称 (Z→A)</string>
+    <string name="vault_sort_size_desc">大小 (大→小)</string>
+    <string name="vault_sort_size_asc">大小 (小→大)</string>
+    <string name="vault_sort_remaining_asc">剩余 (少→多)</string>
+    <string name="vault_sort_remaining_desc">剩余 (多→少)</string>
+
+    <!-- ====== Cancel Scan ====== -->
+    <string name="action_cancel_scan">取消扫描</string>
+
+    <!-- ====== Batch Bar ====== -->
+    <string name="batch_count">%1$d 项</string>
+    <string name="batch_action_delete">移到保险箱</string>
+    <string name="batch_cancel">取消</string>
+
+    <!-- ====== Sort ====== -->
+    <string name="sort_by">排序</string>
+    <string name="sort_size_desc">大小 (大→小)</string>
+    <string name="sort_size_asc">大小 (小→大)</string>
+    <string name="sort_name_asc">名称 (A→Z)</string>
+    <string name="sort_name_desc">名称 (Z→A)</string>
+    <string name="sort_modified_desc">修改时间 (新→旧)</string>
+    <string name="sort_modified_asc">修改时间 (旧→新)</string>
+
+    <!-- ====== Smart Recognition ====== -->
+    <string name="smart_node_modules">npm / pnpm 依赖夹 · 删除后 npm install 可重建</string>
+    <string name="smart_derived_data">Xcode 编译缓存 · 下次 build 自动生成</string>
+    <string name="smart_dot_next">Next.js 构建缓存 · 删除可重建</string>
+    <string name="smart_dot_gradle">Gradle 缓存 · 下次 ./gradlew 自动重建</string>
+    <string name="smart_target">Cargo / Maven 构建产物 · 可重建</string>
+    <string name="smart_dot_idea">IDEA 项目元数据 · 删除会丢失项目配置</string>
+    <string name="smart_dot_git">Git 仓库元数据 · 删除会丢失版本历史</string>
+
+    <!-- ====== Settings ====== -->
+    <string name="settings_title">DiskZen 设置</string>
+    <string name="settings_tab_general">通用</string>
+    <string name="settings_tab_trash">保险箱</string>
+    <string name="settings_tab_advanced">高级</string>
+    <string name="settings_theme">外观</string>
+    <string name="settings_theme_system">跟随系统</string>
+    <string name="settings_theme_light">浅色</string>
+    <string name="settings_theme_dark">深色</string>
+    <string name="settings_retention">保险箱保留期</string>
+    <string name="settings_retention_1d">1 天</string>
+    <string name="settings_retention_7d">7 天 (默认)</string>
+    <string name="settings_retention_30d">30 天</string>
+    <string name="settings_retention_never">永不清理</string>
+    <string name="settings_show_hidden">显示以 . 开头的隐藏文件</string>
+    <string name="settings_skip_system">扫描时跳过 /System / /private 等系统目录</string>
+    <string name="menu_settings">设置…</string>
 </resources>

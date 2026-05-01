@@ -9,8 +9,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -27,35 +33,47 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.diskzen.resources.Res
+import com.diskzen.data.store.Settings
 import com.diskzen.resources.menu_file
 import com.diskzen.resources.menu_open_folder
+import com.diskzen.resources.menu_settings
 import com.diskzen.resources.picker_title
 import com.diskzen.resources.title_bar_default
 import com.diskzen.resources.title_bar_with_root
 import com.diskzen.ui.FilePicker
+import com.diskzen.ui.SystemActions
+import com.diskzen.ui.SystemSettings
+import com.diskzen.ui.vault.VaultScreen
 import com.diskzen.ui.browser.BrowserScreen
 import com.diskzen.ui.detail.DetailPanel
 import com.diskzen.ui.sidebar.Sidebar
+import com.diskzen.ui.settings.SettingsWindow
 import com.diskzen.ui.theme.DZ
+import com.diskzen.ui.theme.DarkDZScheme
+import com.diskzen.ui.theme.LightDZScheme
+import com.diskzen.ui.theme.LocalDZScheme
+import com.diskzen.ui.toast.BatchBar
+import com.diskzen.ui.toast.UndoToast
 import com.diskzen.ui.welcome.WelcomeScreen
-import com.diskzen.ui.window.TitleBar
 import org.jetbrains.compose.resources.stringResource
-import java.awt.Desktop
-import java.nio.file.Files
-import java.nio.file.Path
 import java.nio.file.Paths
 import javax.swing.SwingUtilities
 
 /**
  * 应用入口.
- * - 启动前设置 macOS 相关 system property (顶部菜单栏 / 应用名).
- * - 三栏布局: Sidebar (196) | 主内容区 (flex) | Detail (200).
- * - M1: 选目录 → 列出一级子项 → 点击行设置 focused; 文件夹大小不递归累加.
  *
- * AppState 提升到 ApplicationScope, 这样 OS 级 Window 标题也能随选中目录刷新.
+ * 三栏布局: [Sidebar 196] | [Main flex] | [Detail 200].
+ * 直接用 macOS 原生标题栏 — 不再叠一个自绘 TitleBar (双层会割裂).
+ * ⌘1 / ⌘2 折叠改为纯键盘绑定.
+ *
+ * 完整功能:
+ *   - 选目录 → 一阶段同步列举 → 二阶段后台递归累加文件夹大小 (Flow 渐进)
+ *   - 大小降序排序, 文件夹算完后自动重排
+ *   - 软删除: 一键移到 ~/Library/Application Support/DiskZen/Trash/<uuid>/
+ *   - 5 秒撤回 toast + ⌘Z
+ *   - 权限被拒时显示横幅, 一键跳到 系统设置 → 完全磁盘访问
  */
 fun main() {
-    // 必须在 AWT 启动前设置, 否则 Mac 系统菜单栏不生效
     System.setProperty("apple.laf.useScreenMenuBar", "true")
     System.setProperty("apple.awt.application.name", "DiskZen")
     System.setProperty("apple.awt.application.appearance", "system")
@@ -63,8 +81,17 @@ fun main() {
     application {
         val app = rememberAppState()
         val pickerTitle = stringResource(Res.string.picker_title)
+        var settingsOpen by remember { mutableStateOf(false) }
+        // 主题状态 — 改设置后 settingsTick 递增触发重读 Settings
+        var settingsTick by remember { mutableStateOf(0) }
+        val themeMode = remember(settingsTick) { Settings.theme }
+        val systemDark = isSystemInDarkTheme()
+        val scheme = when (themeMode) {
+            Settings.ThemeMode.Dark -> DarkDZScheme
+            Settings.ThemeMode.Light -> LightDZScheme
+            Settings.ThemeMode.System -> if (systemDark) DarkDZScheme else LightDZScheme
+        }
 
-        // 标题: 已选目录时拼接, 否则显示品牌名. Window 会随状态重组.
         val rootName = app.rootPath?.fileName?.toString()
         val osTitle = if (rootName != null)
             stringResource(Res.string.title_bar_with_root, rootName)
@@ -83,14 +110,27 @@ fun main() {
                         shortcut = KeyShortcut(Key.O, meta = true),
                         onClick = { pickFolder(app, pickerTitle) },
                     )
+                    Item(
+                        text = stringResource(Res.string.menu_settings),
+                        shortcut = KeyShortcut(Key.Comma, meta = true),
+                        onClick = { settingsOpen = true },
+                    )
                 }
             }
-            AppRoot(app, pickerTitle, osTitle)
+            CompositionLocalProvider(LocalDZScheme provides scheme) {
+                AppRoot(app, pickerTitle, onOpenSettings = { settingsOpen = true })
+            }
         }
+
+        // 设置窗口 — 单独的 Compose Window
+        SettingsWindow(
+            open = settingsOpen,
+            onClose = { settingsOpen = false },
+            onSettingsChanged = { settingsTick++ },
+        )
     }
 }
 
-/** 调起原生选目录, 选中的目录交给 AppState 异步扫描. */
 private fun pickFolder(app: AppState, dialogTitle: String) {
     SwingUtilities.invokeLater {
         val p = FilePicker.chooseDirectory(dialogTitle)
@@ -100,15 +140,28 @@ private fun pickFolder(app: AppState, dialogTitle: String) {
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun AppRoot(app: AppState, pickerTitle: String, titleText: String) {
-    val keyHandler: (KeyEvent) -> Boolean = remember(app, pickerTitle) {
+fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
+    val keyHandler: (KeyEvent) -> Boolean = remember(app, pickerTitle, onOpenSettings) {
         { ev: KeyEvent ->
             when {
                 ev.type != KeyEventType.KeyDown -> false
+                // Esc: 取消正在进行的扫描 (无需 ⌘)
+                !ev.isMetaPressed && ev.key == Key.Escape -> {
+                    if (app.scanning) { app.cancelScan(); true } else false
+                }
                 !ev.isMetaPressed -> false
                 ev.key == Key.One -> { app.leftCollapsed = !app.leftCollapsed; true }
                 ev.key == Key.Two -> { app.rightCollapsed = !app.rightCollapsed; true }
                 ev.key == Key.O -> { pickFolder(app, pickerTitle); true }
+                ev.key == Key.Comma -> { onOpenSettings(); true }
+                ev.key == Key.Z -> { app.undo(); true }
+                ev.key == Key.Backspace || ev.key == Key.Delete -> {
+                    val targets = if (app.selected.isNotEmpty()) {
+                        app.columns.flatMap { it.items }.filter { it.id in app.selected.toSet() }
+                    } else listOfNotNull(app.focusedItem)
+                    if (targets.isNotEmpty()) app.softDelete(targets)
+                    true
+                }
                 else -> false
             }
         }
@@ -120,49 +173,107 @@ fun AppRoot(app: AppState, pickerTitle: String, titleText: String) {
             .background(DZ.Bg)
             .onPreviewKeyEvent(keyHandler),
     ) {
-        TitleBar(
-            title = titleText,
-            leftCollapsed = app.leftCollapsed,
-            rightCollapsed = app.rightCollapsed,
-            onToggleLeft = { app.leftCollapsed = !app.leftCollapsed },
-            onToggleRight = { app.rightCollapsed = !app.rightCollapsed },
-            showTrafficLights = false,
-        )
-
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                .padding(10.dp),
         ) {
             if (!app.leftCollapsed) {
                 Sidebar(
                     selectedPath = app.rootPath,
-                    onPickQuick = { app.openFolder(it) },
-                    onChooseFolder = { pickFolder(app, pickerTitle) },
-                    trashCount = 0,
+                    onPickQuick = {
+                        app.closeVault()
+                        app.openFolder(it)
+                    },
+                    onChooseFolder = {
+                        app.closeVault()
+                        pickFolder(app, pickerTitle)
+                    },
+                    onOpenVault = { app.openVault() },
+                    vaultActive = app.showVault,
+                    trashCount = app.trashCount,
+                    diskInfo = app.diskInfo,
                 )
                 Spacer(Modifier.width(10.dp))
             }
 
+            // 主内容 + Toast 叠加
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                if (app.rootPath == null) {
-                    WelcomeScreen(
-                        onChooseFolder = { pickFolder(app, pickerTitle) },
-                        onScanHome = {
-                            System.getProperty("user.home")?.let { app.openFolder(Paths.get(it)) }
-                        },
-                    )
-                } else {
-                    BrowserScreen(
-                        columns = app.columns,
-                        rootName = app.rootPath?.fileName?.toString().orEmpty(),
-                        focusedId = app.focusedItem?.id,
-                        selected = app.selected.toSet(),
-                        scanning = app.scanning,
-                        onPick = { app.pick(it) },
-                        onDelete = { /* M3 实现 */ },
-                        onReveal = { revealInFinder(it.path) },
-                    )
+                when {
+                    app.showVault -> {
+                        VaultScreen(
+                            entries = app.vaultEntries,
+                            sortKey = app.vaultSortKey,
+                            sortOrder = app.vaultSortOrder,
+                            focusedId = app.vaultFocusedId,
+                            onSortChange = { k, o -> app.setVaultSort(k, o) },
+                            onPickEntry = { app.pickVaultEntry(it) },
+                            onBack = { app.closeVault() },
+                            onRestore = { app.restoreFromVault(it) },
+                            onPurgeOne = { app.purgeFromVault(it) },
+                            onReveal = { SystemActions.revealInFinder(it.payload) },
+                            onEmptyAll = { app.emptyVault() },
+                        )
+                    }
+                    app.rootPath == null -> {
+                        WelcomeScreen(
+                            onChooseFolder = { pickFolder(app, pickerTitle) },
+                            onScanHome = {
+                                System.getProperty("user.home")?.let { app.openFolder(Paths.get(it)) }
+                            },
+                        )
+                    }
+                    else -> {
+                        BrowserScreen(
+                            columns = app.columns,
+                            columnWidths = app.columnWidths,
+                            rootName = app.rootPath?.fileName?.toString().orEmpty(),
+                            focusedId = app.focusedItem?.id,
+                            selected = app.selected.toSet(),
+                            scanning = app.scanning,
+                            progress = app.scanProgress,
+                            permissionDenied = app.error is AppError.PermissionDenied,
+                            leftCollapsed = app.leftCollapsed,
+                            rightCollapsed = app.rightCollapsed,
+                            onPickInColumn = { idx, item, additive -> app.pickInColumn(idx, item, additive) },
+                            onResizeColumn = { idx, delta -> app.resizeColumnByDelta(idx, delta) },
+                            onDelete = { app.softDelete(listOf(it)) },
+                            onReveal = { SystemActions.revealInFinder(it.path) },
+                            onCopyPath = { SystemActions.copyPathToClipboard(it.path) },
+                            onOpenInTerminal = { SystemActions.openInTerminal(it.path) },
+                            onOpenSettings = { SystemSettings.openFullDiskAccess() },
+                            onDismissBanner = { app.dismissError() },
+                            onToggleLeft = { app.leftCollapsed = !app.leftCollapsed },
+                            onToggleRight = { app.rightCollapsed = !app.rightCollapsed },
+                            onCancelScan = { app.cancelScan() },
+                            sortKey = app.sortKey,
+                            sortOrder = app.sortOrder,
+                            onSortChange = { k, o -> app.setSort(k, o) },
+                        )
+                    }
+                }
+
+                // 多选时优先显示 BatchBar, 单选删除显示 UndoToast
+                val multiActive = app.selected.size > 1
+                val selectedItems = if (multiActive) {
+                    app.columns.flatMap { it.items }.filter { it.id in app.selected.toSet() }
+                } else emptyList()
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 18.dp),
+                ) {
+                    if (multiActive) {
+                        BatchBar(
+                            visible = true,
+                            count = app.selected.size,
+                            totalSize = selectedItems.sumOf { it.size },
+                            onCancel = { app.selected.clear() },
+                            onDelete = { app.softDelete(selectedItems) },
+                        )
+                    } else {
+                        UndoToast(model = app.toast, onUndo = { app.undo() })
+                    }
                 }
             }
 
@@ -170,19 +281,11 @@ fun AppRoot(app: AppState, pickerTitle: String, titleText: String) {
                 Spacer(Modifier.width(10.dp))
                 DetailPanel(
                     focused = app.focusedItem,
-                    onReveal = { revealInFinder(it.path) },
-                    onDelete = { /* M3 实现 */ },
+                    onReveal = { SystemActions.revealInFinder(it.path) },
+                    onDelete = { app.softDelete(listOf(it)) },
                 )
             }
         }
     }
 }
 
-private fun revealInFinder(path: Path) {
-    try {
-        val target = if (Files.isDirectory(path)) path.toFile() else (path.parent ?: path).toFile()
-        if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(target)
-    } catch (_: Throwable) {
-        // 忽略, 后续用 toast 反馈
-    }
-}

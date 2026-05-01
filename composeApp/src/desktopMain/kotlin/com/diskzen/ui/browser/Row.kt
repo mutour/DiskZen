@@ -1,7 +1,12 @@
 package com.diskzen.ui.browser
 
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -17,11 +22,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,6 +38,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.diskzen.domain.model.FileItem
+import com.diskzen.resources.Res
+import com.diskzen.resources.ctx_copy_path
+import com.diskzen.resources.ctx_move_to_vault
+import com.diskzen.resources.ctx_open_in_terminal
+import com.diskzen.resources.ctx_reveal_in_finder
+import com.diskzen.resources.hint_size_pending
 import com.diskzen.ui.icons.DZIcon
 import com.diskzen.ui.icons.KindGlyph
 import com.diskzen.ui.theme.DZ
@@ -37,29 +52,31 @@ import com.diskzen.ui.theme.SizeWeight
 import com.diskzen.ui.theme.formatBytes
 import com.diskzen.ui.theme.kindColor
 import com.diskzen.ui.theme.sizeWeight
+import org.jetbrains.compose.resources.stringResource
 import java.nio.file.Paths
 
 /**
  * 文件行 (DESIGN.md 7.1).
  *
- * 布局: [大小 64][类型图标 13][名称 1fr][hover 操作 / chevron 9]
- * 高度: 26dp
- * 选中三态:
- *  - focused: 实色 Blurple, 白字 (单选主选)
- *  - selected: blurpleSoft, 黑字 (多选)
- *  - hover:    blurpleHover
+ * 选中四态:
+ *  - focused (单选主选, 实色 Blurple 白字)
+ *  - selected (多选, BlurpleSoft 浅蓝)
+ *  - isAncestor (该项已被钻入到下一列, 父列里也给浅蓝底, 让用户看清当前路径)
+ *  - hover (BlurpleHover, 极浅蓝)
  *
- * Hover 检测用 hoverable + collectIsHoveredAsState — 非实验 API,
- * 比 onPointerEvent (那是 @ExperimentalComposeUiApi) 稳.
+ * 右键: ContextMenuArea 提供 拷贝路径 / Finder / 终端 / 移到保险箱.
  */
 @Composable
 fun FileRow(
     item: FileItem,
     focused: Boolean,
     selected: Boolean,
-    onClick: () -> Unit,
+    isAncestor: Boolean,
+    onClick: (additive: Boolean) -> Unit,
     onDelete: () -> Unit = {},
     onReveal: () -> Unit = {},
+    onCopyPath: () -> Unit = {},
+    onOpenInTerminal: () -> Unit = {},
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -67,84 +84,109 @@ fun FileRow(
 
     val bg: Color = when {
         focused -> DZ.Blurple
-        selected -> DZ.BlurpleSoft
+        selected || isAncestor -> DZ.BlurpleSoft
         hovered -> DZ.BlurpleHover
         else -> Color.Transparent
     }
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 1.dp)
-            .height(DZ.RowCompact)
-            .clip(RoundedCornerShape(5.dp))
-            .background(bg)
-            .hoverable(interaction)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
-    ) {
-        // 1. 大小
-        val sw = sizeWeight(item.size)
-        val sizeText = if (item.sizePending) "—" else formatBytes(item.size)
-        Text(
-            text = sizeText,
-            modifier = Modifier.width(64.dp),
-            textAlign = TextAlign.End,
-            fontSize = 10.5.sp,
-            fontFamily = DZ.FontMono,
-            fontWeight = when (sw) {
-                SizeWeight.Bold -> FontWeight.Bold
-                SizeWeight.Medium -> FontWeight.Medium
-                SizeWeight.Normal -> FontWeight.Normal
-            },
-            color = when {
-                focused -> Color.White.copy(alpha = 0.85f)
-                item.size > 1024L * 1024L * 1024L -> DZ.Text
-                else -> DZ.TextMuted
-            },
-            maxLines = 1,
-        )
-        Spacer(Modifier.width(6.dp))
+    var pendingMeta by remember { mutableStateOf(false) }
 
-        // 2. 类型图标
-        KindGlyph(
-            kind = item.kind,
-            color = if (focused) Color.White else c,
-            size = 13.dp,
-        )
-        Spacer(Modifier.width(6.dp))
+    val copyPathLabel = stringResource(Res.string.ctx_copy_path)
+    val revealLabel = stringResource(Res.string.ctx_reveal_in_finder)
+    val terminalLabel = stringResource(Res.string.ctx_open_in_terminal)
+    val deleteLabel = stringResource(Res.string.ctx_move_to_vault)
 
-        // 3. 文件名
-        Text(
-            text = item.name,
-            modifier = Modifier.weight(1f),
-            fontSize = 11.5.sp,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (focused) Color.White else DZ.Text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        // 4. 行右侧: hover 时显示 [Finder][Trash], 否则若是文件夹显示 chevron
-        if (hovered) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MiniButton(
-                    bg = if (focused) Color.White.copy(alpha = 0.2f) else Color.White,
-                    onClick = onReveal,
-                ) {
-                    DZIcon.Search(9.dp, if (focused) Color.White else DZ.TextMuted)
-                }
-                Spacer(Modifier.width(3.dp))
-                MiniButton(bg = DZ.Danger, onClick = onDelete) {
-                    DZIcon.Trash(9.dp, Color.White)
-                }
-            }
-        } else if (item.hasChildren) {
-            DZIcon.ChevronRight(
-                size = 9.dp,
-                color = if (focused) Color.White.copy(alpha = 0.7f) else DZ.TextFaint,
+    ContextMenuArea(
+        items = {
+            listOf(
+                ContextMenuItem(copyPathLabel) { onCopyPath() },
+                ContextMenuItem(revealLabel) { onReveal() },
+                ContextMenuItem(terminalLabel) { onOpenInTerminal() },
+                ContextMenuItem(deleteLabel) { onDelete() },
             )
+        },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 1.dp)
+                .height(DZ.RowCompact)
+                .clip(RoundedCornerShape(5.dp))
+                .background(bg)
+                .hoverable(interaction)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        pendingMeta = currentEvent.keyboardModifiers.isMetaPressed
+                        val up = waitForUpOrCancellation()
+                        if (up != null) onClick(pendingMeta)
+                    }
+                }
+                .padding(horizontal = 8.dp),
+        ) {
+            // 1. 大小
+            val sw = sizeWeight(item.size)
+            val sizeText = if (item.sizePending) stringResource(Res.string.hint_size_pending) else formatBytes(item.size)
+            Text(
+                text = sizeText,
+                modifier = Modifier.width(64.dp),
+                textAlign = TextAlign.End,
+                fontSize = 10.5.sp,
+                fontFamily = DZ.FontMono,
+                fontWeight = when (sw) {
+                    SizeWeight.Bold -> FontWeight.Bold
+                    SizeWeight.Medium -> FontWeight.Medium
+                    SizeWeight.Normal -> FontWeight.Normal
+                },
+                color = when {
+                    focused -> Color.White.copy(alpha = 0.85f)
+                    item.size > 1024L * 1024L * 1024L -> DZ.Text
+                    else -> DZ.TextMuted
+                },
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(6.dp))
+
+            // 2. 类型图标
+            KindGlyph(
+                kind = item.kind,
+                color = if (focused) Color.White else c,
+                size = 13.dp,
+            )
+            Spacer(Modifier.width(6.dp))
+
+            // 3. 文件名
+            Text(
+                text = item.name,
+                modifier = Modifier.weight(1f),
+                fontSize = 11.5.sp,
+                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (focused) Color.White else DZ.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            // 4. 行右侧: hover 时显示 [Finder][Trash], 否则若是文件夹显示 chevron
+            if (hovered) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MiniButton(
+                        bg = if (focused) Color.White.copy(alpha = 0.2f) else Color.White,
+                        onClick = onReveal,
+                    ) {
+                        DZIcon.Search(9.dp, if (focused) Color.White else DZ.TextMuted)
+                    }
+                    Spacer(Modifier.width(3.dp))
+                    MiniButton(bg = DZ.Danger, onClick = onDelete) {
+                        DZIcon.Trash(9.dp, Color.White)
+                    }
+                }
+            } else if (item.hasChildren) {
+                DZIcon.ChevronRight(
+                    size = 9.dp,
+                    color = if (focused) Color.White.copy(alpha = 0.7f) else DZ.TextFaint,
+                )
+            }
         }
     }
 }
@@ -177,7 +219,7 @@ private fun FileRowPreview() {
         modifiedMs = 1735000000_000L,
     )
     Box(modifier = Modifier.size(280.dp, 30.dp).background(DZ.ContentBg)) {
-        FileRow(item = mock, focused = false, selected = false, onClick = {})
+        FileRow(item = mock, focused = false, selected = false, isAncestor = false, onClick = { _ -> })
     }
 }
 
@@ -194,6 +236,6 @@ private fun FileRowFocusedPreview() {
         modifiedMs = 1735000000_000L,
     )
     Box(modifier = Modifier.size(280.dp, 30.dp).background(DZ.ContentBg)) {
-        FileRow(item = mock, focused = true, selected = false, onClick = {})
+        FileRow(item = mock, focused = true, selected = false, isAncestor = false, onClick = { _ -> })
     }
 }

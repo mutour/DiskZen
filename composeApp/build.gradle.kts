@@ -33,6 +33,9 @@ kotlin {
                 implementation(libs.compose.runtime)
                 implementation(libs.compose.foundation)
                 implementation(libs.compose.material)
+                // material-icons-extended 1.7.3 — CMP 主库虽然到 1.10, 这个 artifact
+                // 1.7 之后停发, 但里面只是 ImageVector 数据, 跟 1.10 运行时兼容
+                implementation(libs.material.icons.extended)
                 implementation(libs.compose.ui)
 
                 // CMP 1.10 资源系统 — strings.xml 通过 Res.string.* 访问
@@ -87,8 +90,11 @@ compose.desktop {
             macOS {
                 bundleID = "com.diskzen.app"
                 dockName = "DiskZen"
-                // 后续接入图标后开启
-                // iconFile.set(project.file("icon.icns"))
+                // App 图标 — 见 scripts/build-icon.sh, 把用户提供的 PNG 转成 .icns 后放这里
+                val icnsFile = project.file("icon.icns")
+                if (icnsFile.exists()) {
+                    iconFile.set(icnsFile)
+                }
             }
         }
     }

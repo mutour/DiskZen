@@ -26,20 +26,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.diskzen.domain.disk.DiskInfo
 import com.diskzen.resources.Res
 import com.diskzen.resources.app_name
 import com.diskzen.resources.app_version_label
+import com.diskzen.resources.disk_section_title
+import com.diskzen.resources.disk_used_of_total
 import com.diskzen.resources.sidebar_choose_folder
 import com.diskzen.resources.sidebar_loc_applications
 import com.diskzen.resources.sidebar_loc_desktop
 import com.diskzen.resources.sidebar_loc_documents
 import com.diskzen.resources.sidebar_loc_downloads
 import com.diskzen.resources.sidebar_loc_home
+import com.diskzen.resources.sidebar_loc_root
 import com.diskzen.resources.sidebar_section_locations
 import com.diskzen.resources.sidebar_section_trash
 import com.diskzen.resources.sidebar_vault
+import com.diskzen.ui.icons.AppLogo
 import com.diskzen.ui.icons.DZIcon
 import com.diskzen.ui.theme.DZ
+import com.diskzen.ui.theme.formatBytes
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -60,7 +66,10 @@ fun Sidebar(
     selectedPath: Path?,
     onPickQuick: (Path) -> Unit,
     onChooseFolder: () -> Unit,
+    onOpenVault: () -> Unit = {},
+    vaultActive: Boolean = false,
     trashCount: Int = 0,
+    diskInfo: DiskInfo? = null,
     modifier: Modifier = Modifier,
 ) {
     val home = System.getProperty("user.home") ?: "/"
@@ -80,6 +89,10 @@ fun Sidebar(
         QuickLocation(Res.string.sidebar_loc_applications, Paths.get("/Applications"), Color(0xFFEB459E)) { c, m ->
             DZIcon.App(11.dp, c, m)
         },
+        // 全盘 / — 用户可能要扫整个磁盘. 首次扫 /System/Library 等目录会触发权限横幅.
+        QuickLocation(Res.string.sidebar_loc_root, Paths.get("/"), Color(0xFF6E6B72)) { c, m ->
+            DZIcon.Storage(11.dp, c, m)
+        },
     )
 
     Column(
@@ -96,16 +109,10 @@ fun Sidebar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .shadow(elevation = 4.dp, shape = RoundedCornerShape(8.dp), clip = false)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(DZ.Blurple),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(modifier = Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(Color.White))
-            }
+            AppLogo(
+                size = 28.dp,
+                modifier = Modifier.shadow(elevation = 4.dp, shape = RoundedCornerShape(8.dp), clip = false),
+            )
             Spacer(Modifier.width(8.dp))
             Column {
                 Text(
@@ -151,11 +158,59 @@ fun Sidebar(
         SidebarItem(
             label = stringResource(Res.string.sidebar_vault),
             accent = DZ.Success,
-            selected = false,
-            onClick = { /* M3: 打开保险箱视图 */ },
+            selected = vaultActive,
+            onClick = onOpenVault,
             icon = { color, mod -> DZIcon.Shield(12.dp, color, mod) },
             badge = trashCount.takeIf { it > 0 }?.toString(),
         )
+
+        // 底部: 磁盘容量
+        if (diskInfo != null) {
+            Spacer(Modifier.height(16.dp))
+            SectionLabel(stringResource(Res.string.disk_section_title))
+            DiskUsageBlock(
+                info = diskInfo,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * 磁盘容量小卡片 — 总量 / 已用 + 横条.
+ */
+@Composable
+private fun DiskUsageBlock(info: DiskInfo, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            text = stringResource(
+                Res.string.disk_used_of_total,
+                formatBytes(info.used),
+                formatBytes(info.total),
+            ),
+            fontSize = 11.sp,
+            color = DZ.TextMuted,
+            fontFamily = DZ.FontMono,
+        )
+        Spacer(Modifier.height(4.dp))
+        // 进度条: 用 Row + weight 切已用 / 空闲两段
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color.Black.copy(alpha = 0.06f)),
+        ) {
+            val ratio = info.usedRatio.coerceIn(0f, 1f)
+            val barColor = if (ratio > 0.85f) DZ.Danger else DZ.Blurple
+            if (ratio > 0f) {
+                Box(modifier = Modifier.weight(ratio).fillMaxHeight().background(barColor))
+            }
+            if (ratio < 1f) {
+                Box(modifier = Modifier.weight(1f - ratio).fillMaxHeight())
+            }
+        }
     }
 }
 
@@ -239,12 +294,33 @@ private data class QuickLocation(
 @Preview
 @Composable
 private fun SidebarPreview() {
-    Box(modifier = Modifier.size(220.dp, 600.dp).background(DZ.Bg).padding(10.dp)) {
+    Box(modifier = Modifier.size(220.dp, 700.dp).background(DZ.Bg).padding(10.dp)) {
         Sidebar(
             selectedPath = null,
             onPickQuick = {},
             onChooseFolder = {},
             trashCount = 12,
+            diskInfo = DiskInfo(
+                total = 500L * 1024 * 1024 * 1024,
+                available = 120L * 1024 * 1024 * 1024,
+            ),
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun SidebarFullPreview() {
+    Box(modifier = Modifier.size(220.dp, 700.dp).background(DZ.Bg).padding(10.dp)) {
+        Sidebar(
+            selectedPath = null,
+            onPickQuick = {},
+            onChooseFolder = {},
+            trashCount = 0,
+            diskInfo = DiskInfo(
+                total = 500L * 1024 * 1024 * 1024,
+                available = 50L * 1024 * 1024 * 1024,  // 90% used → 红色
+            ),
         )
     }
 }
