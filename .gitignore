@@ -26,6 +26,7 @@ local.properties
 # Logs
 *.log
 logs/
+.omc
 
 # 应用图标 (用户本地脚本生成, 不入库 — 用 scripts/install-icon.sh 重新生成)
 composeApp/icon.icns

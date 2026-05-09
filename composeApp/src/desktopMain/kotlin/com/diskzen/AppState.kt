@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import com.diskzen.domain.disk.DiskInfo
 import com.diskzen.domain.disk.DiskInfoProvider
 import com.diskzen.domain.model.FileItem
+import com.diskzen.domain.scan.DirCache
 import com.diskzen.domain.scan.ScanFrame
 import com.diskzen.domain.scan.Scanner
 import androidx.compose.ui.unit.Dp
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.Paths
 import java.util.LinkedList
 
 /**
@@ -41,6 +43,11 @@ import java.util.LinkedList
  * 在已展开的某列里再点别的 folder, 替换该列右边所有列.
  *
  * 删除后立即从对应列移除, 并向上游每列减去对应父项 size, hero / 磁盘面板自动跟随.
+ *
+ * 扫描调度:
+ *   - 全程只有 1 个活跃 scan job (currentScanJob), 永远扫"最深一列".
+ *   - 切换目录时旧 job 被 cancel, 但已写入 DirCache 的 subdir size 不丢, 下次秒回.
+ *   - refreshDir(path): 失效该路径 + 所有后代 cache, 重启 scan.
  */
 class AppState(private val scope: CoroutineScope) {
 
@@ -137,8 +144,8 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     // ── 内部 ──────────────────────────────────────────
-    /** key = column index, value = scan job for that column. */
-    private val scanJobs = mutableMapOf<Int, Job>()
+    /** 全局只有一个活跃 scan job. */
+    private var currentScanJob: Job? = null
     private var toastJob: Job? = null
 
     init {
@@ -163,71 +170,108 @@ class AppState(private val scope: CoroutineScope) {
         error = null
         scanProgress = null
 
-        // 取消所有进行中的扫描
-        scanJobs.values.forEach { it.cancel() }
-        scanJobs.clear()
+        currentScanJob?.cancel()
+        currentScanJob = null
 
         // 第 0 列 — 根目录
         columns += ColumnData(parentPath = path, parentName = path.fileName?.toString() ?: path.toString(), items = emptyList())
         columnWidths += DEFAULT_COLUMN_WIDTH
-        startColumnScan(0)
+        startScanForLastColumn()
 
         // 同步刷一次磁盘容量
         refreshDiskInfo(path)
     }
 
-    /** 启动第 [colIndex] 列的扫描 (异步, Flow 渐进推送). */
-    private fun startColumnScan(colIndex: Int) {
-        val col = columns.getOrNull(colIndex) ?: return
-        scanJobs[colIndex]?.cancel()
-        scanJobs[colIndex] = scope.launch {
+    /**
+     * 启动"最深一列"的扫描. 全局只允许一个活跃 scan job.
+     *
+     * Scanner 会优先从 DirCache 取一级子项快照 (秒回 UI), 然后只对仍 sizePending
+     * 的 subdir 做递归累加. 取消时已落 cache 的 subdir 不丢, 下次进入秒开.
+     */
+    private fun startScanForLastColumn() {
+        currentScanJob?.cancel()
+        if (columns.isEmpty()) {
+            scanning = false
+            scanProgress = null
+            return
+        }
+        // 切换前: 把非最深列的 items 从 cache 重读, 抹掉上次扫描留下的 partial running total
+        // 残影 (e.g. "subA = 1.2GB…" 实际是中途快照, cancel 后该值会和真实子树总数不符).
+        // Cache 里只存已 finalize 的真值, 重读后未算完的回到 sizePending=true / size=0 -> 显示"计算中…".
+        for (i in 0 until columns.lastIndex) {
+            val cachedItems = DirCache.get(columns[i].parentPath)
+            if (cachedItems != null) {
+                columns[i] = columns[i].copy(items = Scanner.sort(cachedItems, sortKey, sortOrder))
+            }
+        }
+        val colIndex = columns.lastIndex
+        val col = columns[colIndex]
+        val targetPath = col.parentPath
+        currentScanJob = scope.launch {
+            // 仅根列 (colIndex == 0) 才驱动 scanning 顶部状态; 子列扫描走 scanProgress.
             if (colIndex == 0) scanning = true
+            var sawPermissionDenied = false
             try {
-                Scanner.scanWithSizes(col.parentPath).collect { frame: ScanFrame ->
+                Scanner.scanWithSizes(targetPath).collect { frame: ScanFrame ->
                     if (frame.permissionDenied) {
-                        if (colIndex == 0) error = AppError.PermissionDenied(col.parentPath.toString())
+                        sawPermissionDenied = true
+                        if (colIndex == 0) error = AppError.PermissionDenied(targetPath.toString())
                         return@collect
                     }
                     val sorted = Scanner.sort(frame.items, sortKey, sortOrder)
-                    if (colIndex < columns.size) {
+                    // 写回前先确认 UI 上这一列还没被替换 (用户可能已经又点别的目录)
+                    if (colIndex < columns.size && columns[colIndex].parentPath == targetPath) {
                         columns[colIndex] = columns[colIndex].copy(items = sorted)
                     }
-                    // 同步 focused 的最新 size
                     val fid = focusedItem?.id
                     if (fid != null) {
                         sorted.firstOrNull { it.id == fid }?.let { focusedItem = it }
                     }
-                    // ⚠️ 不再向上游 column 传递 size — 父列里的 size 是它自己递归算出来的
-                    // 真值, 子列扫描中的部分总和会"缩水"它, 导致点击文件夹时跳位.
-                    // 删除时 softDelete 自己会上溯减.
                     scanProgress = ScanProgress(
                         scannedCount = sorted.size,
                         currentPath = sorted.lastOrNull { !it.sizePending }?.name,
                         finished = sorted.all { !it.sizePending },
                     )
                 }
+                // 扫描正常结束 (无异常) -> 把当前列的真实总和回传到父列 "这一项" 的 size 上.
+                // permissionDenied 时不写, 避免把"读不到"误算成 size=0 覆盖父列原本的真值.
+                if (!sawPermissionDenied) {
+                    propagateTotalToParentColumn(colIndex, targetPath)
+                }
             } catch (_: Throwable) {
                 if (colIndex == 0) error = AppError.ScanFailed(null)
             } finally {
                 if (colIndex == 0) scanning = false
-                if (colIndex == columns.size - 1) scanProgress = null
+                scanProgress = null
             }
         }
     }
 
     /**
-     * 把 [colIndex] 列的最新总和反映到 [colIndex-1] 列里"那个父文件夹项"的 size 字段上.
-     * (注意只更新 size 显示, 不会触发更上游 column 的 recompute — 那需要每一列都自己扫.)
+     * 子列扫描完成后, 把它当前 items 的真实 sum 回传到父列里 "对应这个目录" 的那条 item.size.
+     *
+     * 适用场景:
+     *  - 用户右键 Refresh 子目录后, 父列里显示的旧 size 同步更新到新真值.
+     *  - 一般首次钻入扫完后, 父列的 size 已是真值, 但写一遍也无害 (== sum, no-op).
+     *
+     * 安全检查:
+     *  - colIndex == 0 (根列, 没有父列) -> 跳过.
+     *  - 用户已经导航到别处 (columns 结构变了) -> 跳过.
+     *  - 子列还有 sizePending 项 -> 跳过, 等下一次 emit.
      */
-    private fun propagateSizeUpward(colIndex: Int, currentTotal: Long, fullyComputed: Boolean) {
-        if (colIndex <= 0 || colIndex > columns.size) return
-        val parentCol = columns[colIndex - 1]
-        val childPath = columns[colIndex].parentPath
-        val newItems = parentCol.items.map { item ->
-            if (item.path == childPath) item.copy(size = currentTotal, sizePending = !fullyComputed) else item
+    private fun propagateTotalToParentColumn(colIndex: Int, expectedTargetPath: Path) {
+        if (colIndex <= 0) return
+        val childCol = columns.getOrNull(colIndex) ?: return
+        if (childCol.parentPath != expectedTargetPath) return
+        if (childCol.items.any { it.sizePending }) return
+        val parentCol = columns.getOrNull(colIndex - 1) ?: return
+        val newTotal = childCol.items.sumOf { it.size }
+        val updated = parentCol.items.map {
+            if (it.path == expectedTargetPath) it.copy(size = newTotal, sizePending = false) else it
         }
-        if (newItems != parentCol.items) {
-            columns[colIndex - 1] = parentCol.copy(items = Scanner.sort(newItems, sortKey, sortOrder))
+        if (updated != parentCol.items) {
+            columns[colIndex - 1] = parentCol.copy(items = Scanner.sort(updated, sortKey, sortOrder))
+            DirCache.put(parentCol.parentPath, updated)
         }
     }
 
@@ -273,17 +317,24 @@ class AppState(private val scope: CoroutineScope) {
         selectionAnchor = item
         selected.clear()
 
+        // 截掉点击列右侧的所有列
+        var trimmed = false
         while (columns.size > colIndex + 1) {
-            scanJobs.remove(columns.lastIndex)?.cancel()
             columns.removeAt(columns.lastIndex)
             if (columnWidths.size > columns.size) columnWidths.removeAt(columnWidths.lastIndex)
+            trimmed = true
         }
 
         if (item.isDir) {
+            // 钻入: 在末尾追加新列, 触发 scan
             columns += ColumnData(parentPath = item.path, parentName = item.name, items = emptyList())
             columnWidths += DEFAULT_COLUMN_WIDTH
-            startColumnScan(columns.lastIndex)
+            startScanForLastColumn()
+        } else if (trimmed) {
+            // 点了文件 + 截掉了右侧列 -> 当前最深列变了, 重启 scan (一般已 cache, 秒回)
+            startScanForLastColumn()
         }
+        // 否则: 在同一列点同一文件, 不动扫描
     }
 
     /** Range 选择的 anchor — 普通单击时更新, ⌘ / Shift 不动. */
@@ -312,6 +363,9 @@ class AppState(private val scope: CoroutineScope) {
             val newItems = col.items.filterNot { it.id in removedIds }
             columns[containingColIdx] = col.copy(items = newItems)
 
+            // 同步把删除反映到 DirCache, 避免下次进入这列又把删掉的项读出来
+            DirCache.put(col.parentPath, newItems)
+
             // 上游每列里"对应当前列父路径的那个 item" size 减去 deletedSize
             for (i in (containingColIdx - 1) downTo 0) {
                 val higher = columns[i]
@@ -320,6 +374,8 @@ class AppState(private val scope: CoroutineScope) {
                     if (it.path == deeperPath) it.copy(size = (it.size - deletedSize).coerceAtLeast(0)) else it
                 }
                 columns[i] = higher.copy(items = Scanner.sort(updated, sortKey, sortOrder))
+                // 同步写回上游 cache
+                DirCache.put(higher.parentPath, updated)
             }
         }
 
@@ -333,6 +389,9 @@ class AppState(private val scope: CoroutineScope) {
                     runCatching { trash.moveIn(item.path) }.getOrNull()
                 }
             }
+            // 删掉的若是文件夹, 把它及后代 cache 全部清掉 (不再有效)
+            toRemove.filter { it.isDir }.forEach { DirCache.invalidateRecursive(it.path) }
+
             val snapshot = UndoSnapshot(items = toRemove, entries = entries, deletedAtColIdx = containingColIdx)
             undoStack.addFirst(snapshot)
             trashCount = withContext(Dispatchers.IO) { runCatching { trash.count() }.getOrDefault(trashCount) }
@@ -362,8 +421,11 @@ class AppState(private val scope: CoroutineScope) {
                 }
             }
             trashCount = withContext(Dispatchers.IO) { runCatching { trash.count() }.getOrDefault(trashCount) }
-            // 简单粗暴: 重扫所有当前打开的列, 让 size 恢复
+            // 撤回后被恢复项所在的目录及上游目录都需要重新认知 — 失效 cache 以便重扫
             val openedPaths = columns.map { it.parentPath }
+            openedPaths.forEach { DirCache.invalidateRecursive(it) }
+
+            // 清空当前 columns 重新挂上同样的路径, scan deepest
             columns.clear()
             for ((idx, p) in openedPaths.withIndex()) {
                 columns += ColumnData(
@@ -371,11 +433,78 @@ class AppState(private val scope: CoroutineScope) {
                     parentName = if (idx == 0) p.fileName?.toString() ?: p.toString() else p.fileName?.toString() ?: "",
                     items = emptyList(),
                 )
-                startColumnScan(idx)
             }
+            startScanForLastColumn()
             rootPath?.let { refreshDiskInfo(it) }
             toast = null
         }
+    }
+
+    /**
+     * 右键 -> 移到系统垃圾桶 (~/.Trash, 不进 DiskZen 保险箱).
+     *
+     * 跟 [softDelete] 的区别: 不进 vault, 不生成 UndoSnapshot, 不弹 toast.
+     * 用户在 Finder 自己「放回」恢复. 适合"明确要扔的文件" 不想占保险箱配额的场景.
+     */
+    fun moveToSystemTrash(items: List<FileItem>) {
+        if (items.isEmpty()) return
+        val toRemove = items.distinctBy { it.id }
+        scope.launch {
+            val moved = withContext(Dispatchers.IO) {
+                toRemove.filter { com.diskzen.ui.SystemActions.moveToSystemTrash(it.path) }
+            }
+            if (moved.isEmpty()) return@launch
+
+            val movedIds = moved.map { it.id }.toSet()
+            val movedSize = moved.sumOf { it.size }
+
+            // UI 立即响应: 从含该项的列移除 (与 softDelete 同样逻辑)
+            val containingColIdx = columns.indexOfFirst { col -> col.items.any { it.id in movedIds } }
+            if (containingColIdx >= 0) {
+                val col = columns[containingColIdx]
+                val newItems = col.items.filterNot { it.id in movedIds }
+                columns[containingColIdx] = col.copy(items = newItems)
+                DirCache.put(col.parentPath, newItems)
+
+                // 上游列对应父项的 size 减
+                for (i in (containingColIdx - 1) downTo 0) {
+                    val higher = columns[i]
+                    val deeperPath = columns[i + 1].parentPath
+                    val updated = higher.items.map {
+                        if (it.path == deeperPath) it.copy(size = (it.size - movedSize).coerceAtLeast(0)) else it
+                    }
+                    columns[i] = higher.copy(items = Scanner.sort(updated, sortKey, sortOrder))
+                    DirCache.put(higher.parentPath, updated)
+                }
+            }
+
+            if (focusedItem?.id in movedIds) focusedItem = null
+            selected.removeAll { it in movedIds }
+            // 文件夹被移走, 后代 cache 也失效
+            moved.filter { it.isDir }.forEach { DirCache.invalidateRecursive(it.path) }
+            rootPath?.let { refreshDiskInfo(it) }
+        }
+    }
+
+    /**
+     * 右键 -> 刷新某目录: 失效 cache + 重启扫描.
+     *
+     * 失效是递归的 (path 自己 + 所有后代 entry), 因为该目录里若有文件夹的 size
+     * 是基于"当时读到的子树"算出来的, 现在必须从头算.
+     *
+     * 若该 path 当前是 columns 中某一列, 这一列会立即看到 sizePending 的过渡态;
+     * 若不是 (比如刷新了一个未打开的子目录), 仅清缓存, 下次进入时重算.
+     */
+    fun refreshDir(path: Path) {
+        DirCache.invalidateRecursive(path)
+        // 若目标在 columns 中, 把对应列 items 清空, 触发 UI 显示 placeholder, 然后重扫
+        val idx = columns.indexOfFirst { it.parentPath == path }
+        if (idx >= 0) {
+            columns[idx] = columns[idx].copy(items = emptyList())
+        }
+        // 若不是当前 deepest, 也安全 — 我们只 scan deepest, deepest 会读 cache 命中
+        // 当前 path 已经清空 cache 的话, deepest 扫描时该 path 的子目录算完会重新落 cache
+        startScanForLastColumn()
     }
 
     private fun showToast(model: ToastModel) {
@@ -409,37 +538,55 @@ class AppState(private val scope: CoroutineScope) {
 
     /** 从保险箱恢复一项 → 回到原路径, 同名时追加 (1). */
     fun restoreFromVault(entry: TrashEntry) {
+        // 乐观移除: 用户感觉立即生效, 真正的 IO 在后台
+        val entryId = entry.meta.id
+        vaultEntries.removeAll { it.meta.id == entryId }
+        trashCount = (trashCount - 1).coerceAtLeast(0)
+
         scope.launch {
             withContext(Dispatchers.IO) { runCatching { trash.restore(entry) } }
-            refreshVaultEntries()
+            // 恢复目标的父目录 cache 失效, 下次进入会看到新文件
+            runCatching { Paths.get(entry.meta.originalPath).parent }
+                .getOrNull()
+                ?.let { DirCache.invalidateRecursive(it) }
             rootPath?.let { refreshDiskInfo(it) }
         }
     }
 
     /** 永久删除单个保险箱条目. */
     fun purgeFromVault(entry: TrashEntry) {
+        // 乐观移除: deleteTree 大目录可能数秒, 不让 UI 等
+        val entryId = entry.meta.id
+        vaultEntries.removeAll { it.meta.id == entryId }
+        trashCount = (trashCount - 1).coerceAtLeast(0)
+        if (vaultFocusedId == entryId) vaultFocusedId = null
+
         scope.launch {
             withContext(Dispatchers.IO) { runCatching { trash.purge(entry) } }
-            refreshVaultEntries()
             rootPath?.let { refreshDiskInfo(it) }
         }
     }
 
     /** 永久删除保险箱里所有项. 调用前 UI 应该弹确认. */
     fun emptyVault() {
+        // 乐观清空 UI
+        val snapshot = vaultEntries.toList()
+        vaultEntries.clear()
+        trashCount = 0
+        vaultFocusedId = null
+
         scope.launch {
             withContext(Dispatchers.IO) {
-                trash.list().forEach { runCatching { trash.purge(it) } }
+                snapshot.forEach { runCatching { trash.purge(it) } }
             }
-            refreshVaultEntries()
             rootPath?.let { refreshDiskInfo(it) }
         }
     }
 
-    /** 取消所有 scan job. 当前列表保留, 文件夹未算完的保持 sizePending 状态. */
+    /** 取消当前 scan job. 当前列表保留, 文件夹未算完的保持 sizePending 状态. */
     fun cancelScan() {
-        scanJobs.values.forEach { it.cancel() }
-        scanJobs.clear()
+        currentScanJob?.cancel()
+        currentScanJob = null
         scanning = false
         scanProgress = null
     }

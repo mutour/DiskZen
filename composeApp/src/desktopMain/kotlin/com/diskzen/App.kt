@@ -78,6 +78,22 @@ fun main() {
     System.setProperty("apple.awt.application.name", "DiskZen")
     System.setProperty("apple.awt.application.appearance", "system")
 
+    // 启动诊断: 验证 JVM 内存上限是否真按 build.gradle.kts 里的 -Xmx 配置生效.
+    // 如果是从 IntelliJ ▶︎ Run 启动, jvmArgs 不会被读, max heap 会是默认的
+    // RAM 25% (32GB 机器 = 8GB), 内存压力会爆.
+    val maxMb = Runtime.getRuntime().maxMemory() / 1024 / 1024
+    val jvmArgs = java.lang.management.ManagementFactory.getRuntimeMXBean().inputArguments
+    val log = org.slf4j.LoggerFactory.getLogger("DiskZen")
+    log.info("JVM input args: {}", jvmArgs)
+    log.info("Max heap: {} MB (期望 ~512 MB)", maxMb)
+    if (maxMb > 1024) {
+        log.warn("⚠️ -Xmx 未生效. 请用 './gradlew :composeApp:run' 启动, 或在 IntelliJ Run Config 的 VM options 里加: -Xmx512m -XX:+UseG1GC")
+    }
+
+    // 初始化持久化 cache (~/Library/Application Support/DiskZen/cache.db).
+    // 进程退出时通过 ShutdownHook 自动 close, 把 WAL flush 到主 db 文件.
+    com.diskzen.data.store.DiskZenDb.init()
+
     application {
         val app = rememberAppState()
         val pickerTitle = stringResource(Res.string.picker_title)
@@ -223,6 +239,11 @@ fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
                             onPurgeOne = { app.purgeFromVault(it) },
                             onReveal = { SystemActions.revealInFinder(it.payload) },
                             onEmptyAll = { app.emptyVault() },
+                            onRevealTrashDir = {
+                                SystemActions.revealInFinder(
+                                    com.diskzen.domain.trash.TrashManager.defaultTrashRoot(),
+                                )
+                            },
                         )
                     }
                     app.rootPath == null -> {
@@ -255,6 +276,13 @@ fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
                             onReveal = { SystemActions.revealInFinder(it.path) },
                             onCopyPath = { SystemActions.copyPathToClipboard(it.path) },
                             onOpenInTerminal = { SystemActions.openInTerminal(it.path) },
+                            onRefresh = { if (it.isDir) app.refreshDir(it.path) },
+                            onMoveToSystemTrash = { app.moveToSystemTrash(listOf(it)) },
+                            onCopyCurrentPath = {
+                                app.columns.lastOrNull()?.parentPath?.let {
+                                    SystemActions.copyPathToClipboard(it)
+                                }
+                            },
                             onOpenSettings = { SystemSettings.openFullDiskAccess() },
                             onDismissBanner = { app.dismissError() },
                             onToggleLeft = { app.leftCollapsed = !app.leftCollapsed },

@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DesktopMac
@@ -85,6 +86,9 @@ object DZIcon {
 
     @Composable fun Spark(size: Dp, color: Color, modifier: Modifier = Modifier) =
         Render(Icons.Filled.AutoAwesome, size, color, modifier)
+
+    @Composable fun Copy(size: Dp, color: Color, modifier: Modifier = Modifier) =
+        Render(Icons.Filled.ContentCopy, size, color, modifier)
 }
 
 @Composable

@@ -43,7 +43,9 @@ import com.diskzen.domain.model.FileItem
 import com.diskzen.resources.Res
 import com.diskzen.resources.ctx_copy_path
 import com.diskzen.resources.ctx_move_to_vault
+import com.diskzen.resources.ctx_move_to_system_trash
 import com.diskzen.resources.ctx_open_in_terminal
+import com.diskzen.resources.ctx_refresh_dir
 import com.diskzen.resources.ctx_reveal_in_finder
 import com.diskzen.resources.hint_size_pending
 import com.diskzen.ui.icons.DZIcon
@@ -79,6 +81,8 @@ fun FileRow(
     onReveal: () -> Unit = {},
     onCopyPath: () -> Unit = {},
     onOpenInTerminal: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+    onMoveToSystemTrash: () -> Unit = {},
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -96,16 +100,22 @@ fun FileRow(
     val copyPathLabel = stringResource(Res.string.ctx_copy_path)
     val revealLabel = stringResource(Res.string.ctx_reveal_in_finder)
     val terminalLabel = stringResource(Res.string.ctx_open_in_terminal)
+    val refreshLabel = stringResource(Res.string.ctx_refresh_dir)
     val deleteLabel = stringResource(Res.string.ctx_move_to_vault)
+    val systemTrashLabel = stringResource(Res.string.ctx_move_to_system_trash)
 
     ContextMenuArea(
         items = {
-            listOf(
-                ContextMenuItem(copyPathLabel) { onCopyPath() },
-                ContextMenuItem(revealLabel) { onReveal() },
-                ContextMenuItem(terminalLabel) { onOpenInTerminal() },
-                ContextMenuItem(deleteLabel) { onDelete() },
-            )
+            buildList {
+                add(ContextMenuItem(copyPathLabel) { onCopyPath() })
+                add(ContextMenuItem(revealLabel) { onReveal() })
+                add(ContextMenuItem(terminalLabel) { onOpenInTerminal() })
+                if (item.isDir) {
+                    add(ContextMenuItem(refreshLabel) { onRefresh() })
+                }
+                add(ContextMenuItem(deleteLabel) { onDelete() })
+                add(ContextMenuItem(systemTrashLabel) { onMoveToSystemTrash() })
+            }
         },
     ) {
         Row(
@@ -132,9 +142,13 @@ fun FileRow(
                 }
                 .padding(horizontal = 8.dp),
         ) {
-            // 1. 大小
+            // 1. 大小 — sizePending + size>0 时显示 "1.2 GB…" 表示还在累计中
             val sw = sizeWeight(item.size)
-            val sizeText = if (item.sizePending) stringResource(Res.string.hint_size_pending) else formatBytes(item.size)
+            val sizeText = when {
+                item.sizePending && item.size <= 0L -> stringResource(Res.string.hint_size_pending)
+                item.sizePending -> formatBytes(item.size) + "…"
+                else -> formatBytes(item.size)
+            }
             Text(
                 text = sizeText,
                 modifier = Modifier.width(64.dp),

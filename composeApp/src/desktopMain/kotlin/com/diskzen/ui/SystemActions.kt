@@ -48,6 +48,26 @@ object SystemActions {
     }
 
     /**
+     * 把 [path] 移到系统垃圾桶 (~/.Trash). 用户可在 Finder 「放回」恢复.
+     * 走 JDK 9+ [Desktop.moveToTrash], 是 macOS 原生 Finder API, 保留 "Put back" 元数据.
+     *
+     * 返回 true 表示移动成功; 失败 (平台不支持 / 文件被占用 / 权限不足) 返回 false.
+     */
+    fun moveToSystemTrash(path: Path): Boolean {
+        return try {
+            if (Desktop.isDesktopSupported() &&
+                Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH)
+            ) {
+                Desktop.getDesktop().moveToTrash(path.toFile())
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
      * macOS Quick Look — 弹原生预览窗口 (空格在 Finder 一样的体验).
      * 命令: `qlmanage -p <path>`. 阻塞直到关闭, 所以异步起.
      */

@@ -52,6 +52,8 @@ fun MillerColumn(
     onReveal: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
     onCopyPath: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
     onOpenInTerminal: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
+    onRefresh: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
+    onMoveToSystemTrash: (item: com.diskzen.domain.model.FileItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // 钻入到不同目录时, 列表滚到第一项, 避免之前列在中间位置导致用户看不到顶
@@ -124,6 +126,8 @@ fun MillerColumn(
                     onReveal = { onReveal(item) },
                     onCopyPath = { onCopyPath(item) },
                     onOpenInTerminal = { onOpenInTerminal(item) },
+                    onRefresh = { onRefresh(item) },
+                    onMoveToSystemTrash = { onMoveToSystemTrash(item) },
                 )
             }
         }

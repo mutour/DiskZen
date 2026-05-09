@@ -29,7 +29,11 @@ import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +55,7 @@ import com.diskzen.resources.vault_action_purge
 import com.diskzen.resources.vault_action_restore
 import com.diskzen.resources.vault_action_reveal
 import com.diskzen.resources.vault_back
+import com.diskzen.resources.vault_open_in_finder
 import com.diskzen.resources.vault_col_deleted
 import com.diskzen.resources.vault_col_name
 import com.diskzen.resources.vault_col_origin
@@ -104,14 +109,29 @@ fun VaultScreen(
     onPurgeOne: (TrashEntry) -> Unit,
     onReveal: (TrashEntry) -> Unit,
     onEmptyAll: () -> Unit,
+    onRevealTrashDir: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var confirmEmpty by remember { mutableStateOf(false) }
 
-    // 计算每个 entry 的 size — 一次性算 (避免每行重算)
-    val sized = remember(entries) {
-        entries.map { it to sizeOnDisk(it.payload.toFile()) }
+    // 异步计算每个 entry 的 size, 不阻塞 Main 线程.
+    // 老实现把 sizeOnDisk 放在 remember 里 (composition 同步), 大目录每次进入/删除
+    // 都会全部重新走文件树, 导致开保险箱 / 永久删除卡死.
+    //
+    // sizesById: id -> bytes; -1L 表示尚未算完, UI 显示 "…".
+    // LaunchedEffect 在 entriesSnapshot 内容变化时清掉过期 id, 然后逐个补算缺失的.
+    val entriesSnapshot = entries.toList()
+    val sizesById = remember { mutableStateMapOf<String, Long>() }
+    LaunchedEffect(entriesSnapshot) {
+        val currentIds = entriesSnapshot.map { it.meta.id }.toSet()
+        sizesById.keys.retainAll(currentIds)
+        for (entry in entriesSnapshot) {
+            if (entry.meta.id in sizesById) continue
+            val s = withContext(Dispatchers.IO) { sizeOnDisk(entry.payload.toFile()) }
+            sizesById[entry.meta.id] = s
+        }
     }
+    val sized = entriesSnapshot.map { it to (sizesById[it.meta.id] ?: -1L) }
     val sorted = remember(sized, sortKey, sortOrder) {
         sortEntries(sized, sortKey, sortOrder)
     }
@@ -141,6 +161,25 @@ fun VaultScreen(
             Spacer(Modifier.width(12.dp))
             Text(stringResource(Res.string.vault_title), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DZ.Text)
             Spacer(Modifier.weight(1f))
+            // 在 Finder 中打开保险箱目录 — 永远可见, 即使保险箱为空
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .border(width = 1.dp, color = DZ.Border, shape = RoundedCornerShape(6.dp))
+                    .clickable(onClick = onRevealTrashDir)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                DZIcon.Folder(11.dp, DZ.TextMuted)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(Res.string.vault_open_in_finder),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = DZ.TextMuted,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
             VaultSortDropdown(sortKey, sortOrder, onSortChange)
             Spacer(Modifier.width(8.dp))
             if (entries.isNotEmpty()) {
@@ -213,7 +252,8 @@ fun VaultScreen(
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val totalSize = sized.sumOf { it.second }
+            // 跳过未算完的 (-1L), 不让 sentinel 把总数拉成负数
+            val totalSize = sized.sumOf { if (it.second < 0L) 0L else it.second }
             Text(
                 text = stringResource(Res.string.vault_status, entries.size, formatBytes(totalSize)),
                 fontSize = 11.sp,
@@ -329,11 +369,12 @@ private fun VaultRow(
                 fontSize = 10.5.sp, color = DZ.TextMuted, fontFamily = DZ.FontMono,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            // 大小
+            // 大小 — sizeBytes < 0 表示后台还在 walkBottomUp 算, 显示 "…" 占位
             Text(
-                text = formatBytes(sizeBytes),
+                text = if (sizeBytes < 0L) "…" else formatBytes(sizeBytes),
                 modifier = Modifier.width(70.dp).padding(horizontal = 6.dp),
-                fontSize = 11.sp, fontFamily = DZ.FontMono, color = DZ.Text,
+                fontSize = 11.sp, fontFamily = DZ.FontMono,
+                color = if (sizeBytes < 0L) DZ.TextFaint else DZ.Text,
             )
             // 删除时间
             Text(

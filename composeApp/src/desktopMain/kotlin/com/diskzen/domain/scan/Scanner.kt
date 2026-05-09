@@ -4,9 +4,15 @@ import com.diskzen.domain.model.FileItem
 import com.diskzen.domain.model.KindResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -41,31 +47,82 @@ object Scanner {
     /**
      * 带渐进式大小累加的扫描. 在 IO 派发器执行.
      *
-     * 推流模型:
-     *  - 第 1 帧: 一级子项 (folder size = 0, sizePending = true)
-     *  - 第 N+1 帧: 每完成一个 folder 的递归累加, 整列重新发出 (该项 size 已填)
-     *  - 最后一帧: 所有 folder 都算完, sizePending 全部 false
+     * 缓存语义 (DirCache):
+     *  - 命中 cache: 第 1 帧立即用 cache 的快照 emit (秒回 UI), 然后只对 sizePending 的项续算.
+     *  - 未命中: 走 readChildren 落库, 再按 pending 项依次递归.
+     *  - 每完成一个 subdir, 立刻 finalizeChildSize 写回 cache; coroutine 被 cancel 时
+     *    已落定的 subdir 不会丢, 下次进入同一目录可秒开 (并跳过已算的项).
      *
-     * 选 conflate 不会丢"算完"事件因为我们每次发的是完整列表 (immutable).
+     * 推流模型:
+     *  - 第 1 帧: 一级子项快照 (含 cache 中已知的 final size)
+     *  - 第 N+1 帧: 每完成一个 pending folder 的递归累加, 整列重新发出
+     *  - 最后一帧: 所有 folder 都算完, sizePending 全部 false (除非中途 cancel)
      */
-    fun scanWithSizes(root: Path): Flow<ScanFrame> = flow {
-        val first = readChildren(root)
-        emit(first)
-
-        if (first.permissionDenied || first.items.isEmpty()) return@flow
-
-        // 复制一份可变列表用于增量更新
-        var current = first.items
-        emit(ScanFrame(items = current, permissionDenied = false))
-
-        for ((idx, item) in current.withIndex()) {
-            if (!item.isDir) continue
-            val total = recursiveSize(item.path)
-            // 替换该位置的 item, sizePending = false
-            current = current.toMutableList().also {
-                it[idx] = item.copy(size = total, sizePending = false)
+    fun scanWithSizes(root: Path): Flow<ScanFrame> = channelFlow {
+        // 1) 取或建一级子项快照. 优先 L1 (memory), miss 时 fallback L2 (SQLite).
+        val cached = DirCache.get(root) ?: DirCache.loadFromDb(root)
+        var current: List<FileItem>
+        if (cached != null) {
+            current = cached
+            send(ScanFrame(items = current, permissionDenied = false))
+        } else {
+            val first = readChildren(root)
+            if (first.permissionDenied || first.items.isEmpty()) {
+                if (!first.permissionDenied) DirCache.put(root, first.items)
+                send(first)
+                return@channelFlow
             }
-            emit(ScanFrame(items = current, permissionDenied = false))
+            DirCache.put(root, first.items)
+            current = first.items
+            send(first)
+        }
+
+        // 2) 找出所有仍 pending 的 folder, 并发扫描 (上限 [MAX_PARALLEL_SCANS]).
+        //    一个慢目录 (e.g. ~/Library) 不再卡住其它项 — 同时最多 N 个 subdir 在算.
+        //    [mutex] 保护共享 [current] + [send] 顺序; [semaphore] 控制并发上限.
+        val pendingIndices = current.withIndex()
+            .filter { (_, it) -> it.isDir && it.sizePending }
+            .map { it.index }
+        if (pendingIndices.isEmpty()) return@channelFlow
+
+        val mutex = Mutex()
+        val semaphore = Semaphore(MAX_PARALLEL_SCANS)
+
+        coroutineScope {
+            for (idx in pendingIndices) {
+                launch {
+                    semaphore.withPermit {
+                        val itemAtStart = current.getOrNull(idx) ?: return@withPermit
+                        if (!itemAtStart.isDir || !itemAtStart.sizePending) return@withPermit
+                        val itemPath = itemAtStart.path
+
+                        val total = recursiveSize(itemPath) { running ->
+                            // 用当前累计值刷新该项 size, 仍 sizePending=true (UI 显示 "1.2 GB…")
+                            val frame = mutex.withLock {
+                                if (idx < current.size && current[idx].path == itemPath) {
+                                    current = current.toMutableList().also { list ->
+                                        list[idx] = list[idx].copy(size = running, sizePending = true)
+                                    }
+                                    ScanFrame(items = current, permissionDenied = false)
+                                } else null
+                            }
+                            // send 在 lock 外 — 避免 channel rendezvous 阻塞其它 worker 拿锁
+                            if (frame != null) send(frame)
+                        }
+
+                        DirCache.finalizeChildSize(root, itemPath, total)
+                        val frame = mutex.withLock {
+                            if (idx < current.size && current[idx].path == itemPath) {
+                                current = current.toMutableList().also { list ->
+                                    list[idx] = list[idx].copy(size = total, sizePending = false)
+                                }
+                                ScanFrame(items = current, permissionDenied = false)
+                            } else null
+                        }
+                        if (frame != null) send(frame)
+                    }
+                }
+            }
         }
     }.flowOn(Dispatchers.IO)
 
@@ -121,10 +178,17 @@ object Scanner {
     /**
      * 递归累加文件夹大小. 单线程深度优先, 避免并发 IO 在同一磁盘上抢占.
      * 跳过符号链接 (LinkOption.NOFOLLOW_LINKS) 避免环路.
+     *
+     * [onIntermediate] 给调用方汇报"当前累计值"用, **时间窗节流**:
+     * 至少距上次回调 [EMIT_INTERVAL_NANOS] (250ms) 才再 emit 一次.
+     * 这样大目录里不会每秒 emit 几千次 -> 减少 Compose snapshot churn 与 List rebuild.
      */
-    private fun recursiveSize(root: Path): Long {
+    private suspend fun recursiveSize(
+        root: Path,
+        onIntermediate: suspend (Long) -> Unit = {},
+    ): Long {
         var total = 0L
-        // 用 Files.walk 同样会跳过 NOFOLLOW; 但 walk 读不到所有 attr, 自己迭代更可控.
+        var lastEmitNanos = System.nanoTime()
         val stack = ArrayDeque<Path>()
         stack.addLast(root)
         while (stack.isNotEmpty()) {
@@ -149,21 +213,35 @@ object Scanner {
             } catch (_: Throwable) {
                 // 单条目异常忽略, 继续算其他的
             }
+            val now = System.nanoTime()
+            if (now - lastEmitNanos >= EMIT_INTERVAL_NANOS) {
+                onIntermediate(total)
+                lastEmitNanos = now
+            }
         }
         return total
     }
 
+    /** 250ms 的时间窗 — UI 看上去仍是流畅"数字往上跳", 但 emit 频率降一个数量级. */
+    private const val EMIT_INTERVAL_NANOS: Long = 250L * 1_000_000L
+
     /**
-     * 默认排序: 大小降序; sizePending 的项 (文件夹尚未算完) 排在最后.
-     * 用户可通过 [SortKey] / [SortOrder] 切换.
+     * 单次 [scanWithSizes] 的并发 subdir 扫描上限.
+     *
+     * 4 是 SSD/NVMe 上的甜蜜点 — 太低 (1) 一个慢目录卡死其他, 太高 (>8) 在 HDD 上抢
+     * 磁盘头, 在 SSD 上 GC/分配压力大. 之后想暴露到 Settings 改这一个 const 即可.
+     */
+    private const val MAX_PARALLEL_SCANS: Int = 4
+
+    /**
+     * 默认排序: 大小降序. sizePending 的项不再强制下沉 — 这样递归扫描中
+     * 累计大小不断增长的目录, 可以自然往上冒, 用户能直观看到扫描进度.
      */
     fun sort(
         items: List<FileItem>,
         key: SortKey = SortKey.Size,
         order: SortOrder = SortOrder.Desc,
     ): List<FileItem> {
-        // 第一优先: 已知大小的优先 (避免 pending 项乱跳)
-        val pendingFirst = compareByDescending<FileItem> { !it.sizePending }
         val byKey: Comparator<FileItem> = when (key) {
             SortKey.Size -> if (order == SortOrder.Desc)
                 compareByDescending { it.size }
@@ -178,7 +256,7 @@ object Scanner {
             else
                 compareBy { it.modifiedMs }
         }
-        return items.sortedWith(pendingFirst.then(byKey).thenBy { it.name.lowercase() })
+        return items.sortedWith(byKey.thenBy { it.name.lowercase() })
     }
 }
 

@@ -94,6 +94,9 @@ fun BrowserScreen(
     onReveal: (FileItem) -> Unit = {},
     onCopyPath: (FileItem) -> Unit = {},
     onOpenInTerminal: (FileItem) -> Unit = {},
+    onRefresh: (FileItem) -> Unit = {},
+    onMoveToSystemTrash: (FileItem) -> Unit = {},
+    onCopyCurrentPath: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onDismissBanner: () -> Unit = {},
     onToggleLeft: () -> Unit = {},
@@ -143,6 +146,7 @@ fun BrowserScreen(
             onSearchQueryChange = onSearchQueryChange,
             onSearchClose = onSearchClose,
             onCancelScan = onCancelScan,
+            onCopyCurrentPath = onCopyCurrentPath,
         )
 
         if (permissionDenied) {
@@ -179,6 +183,8 @@ fun BrowserScreen(
                         onReveal = onReveal,
                         onCopyPath = onCopyPath,
                         onOpenInTerminal = onOpenInTerminal,
+                        onRefresh = onRefresh,
+                        onMoveToSystemTrash = onMoveToSystemTrash,
                     )
                     ColumnResizer(
                         onResize = { delta -> onResizeColumn(index, delta) },
@@ -226,6 +232,7 @@ private fun HeroStrip(
     onSearchQueryChange: (String) -> Unit,
     onSearchClose: () -> Unit,
     onCancelScan: () -> Unit,
+    onCopyCurrentPath: () -> Unit,
 ) {
     val rootCol = columns.firstOrNull()
     val total: Long = rootCol?.items?.sumOf { it.size } ?: 0L
@@ -257,7 +264,7 @@ private fun HeroStrip(
                 onClose = onSearchClose,
             )
         } else {
-            BreadcrumbAndSearch(rootName = rootName, columns = columns)
+            BreadcrumbAndSearch(rootName = rootName, columns = columns, onCopyCurrentPath = onCopyCurrentPath)
         }
 
         Spacer(Modifier.height(12.dp))
@@ -459,6 +466,7 @@ private fun CancelScanButton(onClick: () -> Unit) {
 private fun BreadcrumbAndSearch(
     rootName: String,
     columns: List<ColumnData>,
+    onCopyCurrentPath: () -> Unit = {},
 ) {
     val placeholderDash = stringResource(Res.string.placeholder_dash)
     val crumbs = mutableListOf<String>()
@@ -489,6 +497,16 @@ private fun BreadcrumbAndSearch(
                 )
             }
             if (i != crumbs.lastIndex) Spacer(Modifier.width(4.dp))
+        }
+        // 复制当前目录绝对路径 — 紧贴面包屑右边
+        Spacer(Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(onClick = onCopyCurrentPath)
+                .padding(horizontal = 5.dp, vertical = 3.dp),
+        ) {
+            DZIcon.Copy(11.dp, DZ.TextMuted)
         }
         Spacer(Modifier.weight(1f))
         Row(

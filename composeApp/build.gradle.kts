@@ -58,6 +58,8 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.slf4j.api)
                 implementation(libs.logback.classic)
+                implementation(libs.sqlite.jdbc)
+                implementation(libs.pdfbox)
             }
         }
 
@@ -79,6 +81,15 @@ compose.resources {
 compose.desktop {
     application {
         mainClass = "com.diskzen.AppKt"
+
+        // JVM 内存治理 — 不让 heap 自由涨到系统 RAM 25% (默认值, 32GB Mac 上 = 8GB).
+        // -Xmx512m 把 max heap 封死, 强制 G1 在递归扫描的瞬时分配高峰期更快 GC.
+        // -XX:MaxGCPauseMillis=80 给 G1 一个 pause time goal, 避免长 stop-the-world.
+        jvmArgs += listOf(
+            "-Xmx512m",
+            "-XX:+UseG1GC",
+            "-XX:MaxGCPauseMillis=80",
+        )
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)

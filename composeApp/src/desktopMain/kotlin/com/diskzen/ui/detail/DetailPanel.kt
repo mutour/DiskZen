@@ -1,5 +1,6 @@
 package com.diskzen.ui.detail
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,16 +19,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.diskzen.domain.model.FileItem
+import com.diskzen.domain.preview.PreviewKind
+import com.diskzen.domain.preview.PreviewLoader
 import com.diskzen.domain.smart.SmartRecognition
 import com.diskzen.resources.Res
 import com.diskzen.resources.detail_action_delete
@@ -42,6 +54,8 @@ import com.diskzen.ui.icons.KindGlyph
 import com.diskzen.ui.theme.DZ
 import com.diskzen.ui.theme.FileKind
 import com.diskzen.ui.theme.formatBytes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import java.nio.file.Paths
@@ -73,37 +87,7 @@ fun DetailPanel(
             .background(DZ.SidebarBg)
             .padding(14.dp),
     ) {
-        // 渐变封面
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(80.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Brush.linearGradient(listOf(DZ.Blurple, DZ.BlurpleLight))),
-            contentAlignment = Alignment.Center,
-        ) {
-            KindGlyph(
-                kind = focused?.kind ?: FileKind.Folder,
-                color = Color.White,
-                size = 38.dp,
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.White.copy(alpha = 0.22f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            ) {
-                Text(
-                    text = focused?.let { if (it.sizePending) dash else formatBytes(it.size) } ?: dash,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    fontFamily = DZ.FontMono,
-                )
-            }
-        }
+        CoverArea(focused = focused, dash = dash)
         Spacer(Modifier.height(10.dp))
 
         Text(
@@ -157,6 +141,133 @@ fun DetailPanel(
             shortcut = stringResource(Res.string.shortcut_delete),
             enabled = focused != null,
         ) { focused?.let { onDelete(it) } }
+    }
+}
+
+/**
+ * 封面 / 预览区. 根据文件类型异步加载内容:
+ *  - 图片 / PDF -> 渲染缩略图
+ *  - 文本 / 源代码 -> 显示前 ~30 行
+ *  - 其它 (Folder / Video / Audio / Archive / 不识别) -> 渐变 + KindGlyph
+ *
+ * `LaunchedEffect(focused?.id)` 会在选中项切换时取消旧加载, 避免堆里残留 ImageBitmap.
+ */
+@Composable
+private fun CoverArea(focused: FileItem?, dash: String) {
+    val previewKind: PreviewKind = remember(focused?.id) {
+        if (focused == null || focused.isDir) PreviewKind.None
+        else PreviewLoader.classify(focused.path)
+    }
+    var bitmap by remember(focused?.id) { mutableStateOf<ImageBitmap?>(null) }
+    var textContent by remember(focused?.id) { mutableStateOf<String?>(null) }
+    var loadFailed by remember(focused?.id) { mutableStateOf(false) }
+
+    LaunchedEffect(focused?.id, previewKind) {
+        val item = focused ?: return@LaunchedEffect
+        if (previewKind == PreviewKind.None) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            when (previewKind) {
+                PreviewKind.Image -> bitmap = PreviewLoader.loadImage(item.path)
+                PreviewKind.Pdf -> bitmap = PreviewLoader.loadPdfFirstPage(item.path)
+                PreviewKind.Text -> textContent = PreviewLoader.loadText(item.path)
+                PreviewKind.None -> Unit
+            }
+        }
+        // 加载失败兜底: 落到渐变 cover. (大图/大 PDF 拒绝时也走这里.)
+        if (previewKind != PreviewKind.Text && bitmap == null) loadFailed = true
+        if (previewKind == PreviewKind.Text && textContent == null) loadFailed = true
+    }
+
+    val coverHeight = if (previewKind == PreviewKind.None) 80.dp else 160.dp
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(coverHeight)
+            .clip(RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            previewKind == PreviewKind.None || loadFailed -> GradientCover(focused)
+            previewKind == PreviewKind.Image && bitmap != null ->
+                ImagePreviewBox(bitmap = bitmap!!)
+            previewKind == PreviewKind.Pdf && bitmap != null ->
+                ImagePreviewBox(bitmap = bitmap!!)
+            previewKind == PreviewKind.Text && textContent != null ->
+                TextPreviewBox(content = textContent!!)
+            else -> {
+                // 加载中: 暂时给浅灰底, 不闪烁渐变
+                Box(modifier = Modifier.fillMaxSize().background(DZ.ContentBg))
+            }
+        }
+        // size 角标永远叠在右上 (即使预览中也能看大小)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color.Black.copy(alpha = 0.5f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+            Text(
+                text = focused?.let { if (it.sizePending) dash else formatBytes(it.size) } ?: dash,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                fontFamily = DZ.FontMono,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GradientCover(focused: FileItem?) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.linearGradient(listOf(DZ.Blurple, DZ.BlurpleLight))),
+        contentAlignment = Alignment.Center,
+    ) {
+        KindGlyph(
+            kind = focused?.kind ?: FileKind.Folder,
+            color = Color.White,
+            size = 38.dp,
+        )
+    }
+}
+
+@Composable
+private fun ImagePreviewBox(bitmap: ImageBitmap) {
+    // 棋盘灰底让透明 PNG 边缘可见; ContentScale.Fit 保持原始比例
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F4)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun TextPreviewBox(content: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFFAFAFA))
+            .padding(8.dp),
+    ) {
+        Text(
+            text = content,
+            fontSize = 9.sp,
+            fontFamily = DZ.FontMono,
+            color = DZ.Text,
+            maxLines = 14,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = 12.sp,
+        )
     }
 }
 
