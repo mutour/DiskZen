@@ -116,6 +116,7 @@
     <string name="vault_empty_all">清空保险箱</string>
     <string name="vault_status">%1$d 项 · 共 %2$s</string>
     <string name="vault_status_empty">保险箱为空</string>
+    <string name="vault_status_loading">正在加载保险箱…</string>
     <string name="vault_col_name">名称</string>
     <string name="vault_col_origin">原路径</string>
     <string name="vault_col_size">大小</string>

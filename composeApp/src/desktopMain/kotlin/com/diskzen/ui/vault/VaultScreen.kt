@@ -29,11 +29,7 @@ import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,6 +73,7 @@ import com.diskzen.resources.vault_sort_size_asc
 import com.diskzen.resources.vault_sort_size_desc
 import com.diskzen.resources.vault_status
 import com.diskzen.resources.vault_status_empty
+import com.diskzen.resources.vault_status_loading
 import com.diskzen.resources.vault_title
 import com.diskzen.resources.sort_by
 import com.diskzen.ui.icons.DZIcon
@@ -84,7 +81,6 @@ import com.diskzen.ui.theme.DZ
 import com.diskzen.ui.theme.formatBytes
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -99,6 +95,7 @@ import java.util.Locale
 @Composable
 fun VaultScreen(
     entries: List<TrashEntry>,
+    loading: Boolean = false,
     sortKey: VaultSortKey,
     sortOrder: SortOrder,
     focusedId: String?,
@@ -114,24 +111,8 @@ fun VaultScreen(
 ) {
     var confirmEmpty by remember { mutableStateOf(false) }
 
-    // 异步计算每个 entry 的 size, 不阻塞 Main 线程.
-    // 老实现把 sizeOnDisk 放在 remember 里 (composition 同步), 大目录每次进入/删除
-    // 都会全部重新走文件树, 导致开保险箱 / 永久删除卡死.
-    //
-    // sizesById: id -> bytes; -1L 表示尚未算完, UI 显示 "…".
-    // LaunchedEffect 在 entriesSnapshot 内容变化时清掉过期 id, 然后逐个补算缺失的.
     val entriesSnapshot = entries.toList()
-    val sizesById = remember { mutableStateMapOf<String, Long>() }
-    LaunchedEffect(entriesSnapshot) {
-        val currentIds = entriesSnapshot.map { it.meta.id }.toSet()
-        sizesById.keys.retainAll(currentIds)
-        for (entry in entriesSnapshot) {
-            if (entry.meta.id in sizesById) continue
-            val s = withContext(Dispatchers.IO) { sizeOnDisk(entry.payload.toFile()) }
-            sizesById[entry.meta.id] = s
-        }
-    }
-    val sized = entriesSnapshot.map { it to (sizesById[it.meta.id] ?: -1L) }
+    val sized = entriesSnapshot.map { it to it.meta.sizeBytes }
     val sorted = remember(sized, sortKey, sortOrder) {
         sortEntries(sized, sortKey, sortOrder)
     }
@@ -218,7 +199,11 @@ fun VaultScreen(
         }
 
         // 列表
-        if (entries.isEmpty()) {
+        if (loading && entries.isEmpty()) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text(stringResource(Res.string.vault_status_loading), fontSize = 13.sp, color = DZ.TextMuted)
+            }
+        } else if (entries.isEmpty()) {
             Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(stringResource(Res.string.vault_status_empty), fontSize = 13.sp, color = DZ.TextMuted)
             }
@@ -252,10 +237,11 @@ fun VaultScreen(
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 跳过未算完的 (-1L), 不让 sentinel 把总数拉成负数
-            val totalSize = sized.sumOf { if (it.second < 0L) 0L else it.second }
+            // 旧版本元数据没有 sizeBytes, 总大小只累加已知值.
+            val totalSize = sized.sumOf { it.second ?: 0L }
+            val totalSizeLabel = if (sized.any { it.second != null }) formatBytes(totalSize) else "—"
             Text(
-                text = stringResource(Res.string.vault_status, entries.size, formatBytes(totalSize)),
+                text = stringResource(Res.string.vault_status, entries.size, totalSizeLabel),
                 fontSize = 11.sp,
                 color = DZ.TextMuted,
                 fontFamily = DZ.FontMono,
@@ -314,7 +300,7 @@ private fun VaultHeaderCell(label: String, modifier: Modifier = Modifier) {
 @Composable
 private fun VaultRow(
     entry: TrashEntry,
-    sizeBytes: Long,
+    sizeBytes: Long?,
     focused: Boolean,
     onClick: () -> Unit,
     onRestore: () -> Unit,
@@ -369,12 +355,12 @@ private fun VaultRow(
                 fontSize = 10.5.sp, color = DZ.TextMuted, fontFamily = DZ.FontMono,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            // 大小 — sizeBytes < 0 表示后台还在 walkBottomUp 算, 显示 "…" 占位
+            // 旧版本元数据没有 sizeBytes, 显示占位符, 避免进入保险箱时全量递归扫文件树.
             Text(
-                text = if (sizeBytes < 0L) "…" else formatBytes(sizeBytes),
+                text = sizeBytes?.let(::formatBytes) ?: "—",
                 modifier = Modifier.width(70.dp).padding(horizontal = 6.dp),
                 fontSize = 11.sp, fontFamily = DZ.FontMono,
-                color = if (sizeBytes < 0L) DZ.TextFaint else DZ.Text,
+                color = if (sizeBytes == null) DZ.TextFaint else DZ.Text,
             )
             // 删除时间
             Text(
@@ -492,13 +478,13 @@ private fun VaultSortDropdown(
 }
 
 private fun sortEntries(
-    items: List<Pair<TrashEntry, Long>>,
+    items: List<Pair<TrashEntry, Long?>>,
     key: VaultSortKey,
     order: SortOrder,
-): List<Pair<TrashEntry, Long>> {
-    val cmp: Comparator<Pair<TrashEntry, Long>> = when (key) {
+): List<Pair<TrashEntry, Long?>> {
+    val cmp: Comparator<Pair<TrashEntry, Long?>> = when (key) {
         VaultSortKey.Name -> compareBy { it.first.meta.originalName.lowercase() }
-        VaultSortKey.Size -> compareBy { it.second }
+        VaultSortKey.Size -> compareBy { it.second ?: -1L }
         VaultSortKey.Deleted -> compareBy { it.first.meta.deletedAtMs }
         VaultSortKey.Remaining -> compareBy { it.first.meta.deletedAtMs }  // 剩余天数与删除时间负相关
     }
@@ -511,9 +497,3 @@ private fun remainingDays(deletedAtMs: Long): Int {
     val elapsedDays = elapsed / (24L * 60 * 60 * 1000)
     return (totalDays - elapsedDays).toInt().coerceAtLeast(0)
 }
-
-private fun sizeOnDisk(file: File): Long = try {
-    if (!file.exists()) 0L
-    else if (file.isFile) file.length()
-    else file.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
-} catch (_: Throwable) { 0L }

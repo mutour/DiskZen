@@ -37,7 +37,7 @@ class TrashManager(
      * 把 [src] 软删除到回收站. 返回 trash 入口 (用于撤回).
      * 若 src 不存在或删除失败, 抛出对应异常 (调用方负责吞).
      */
-    fun moveIn(src: Path): TrashEntry {
+    fun moveIn(src: Path, knownSizeBytes: Long? = null): TrashEntry {
         require(Files.exists(src)) { "src does not exist: $src" }
 
         val id = UUID.randomUUID().toString()
@@ -64,6 +64,7 @@ class TrashManager(
             originalName = payloadName,
             deletedAtMs = System.currentTimeMillis(),
             isDir = payload.isDirectory(),
+            sizeBytes = knownSizeBytes,
         )
         Files.writeString(box.resolve(META_NAME), JSON.encodeToString(TrashMeta.serializer(), meta))
         return TrashEntry(meta = meta, box = box, payload = payload)
@@ -207,6 +208,7 @@ data class TrashMeta(
     val originalName: String,
     val deletedAtMs: Long,
     val isDir: Boolean,
+    val sizeBytes: Long? = null,
 )
 
 /** 内存中的 trash 入口. */

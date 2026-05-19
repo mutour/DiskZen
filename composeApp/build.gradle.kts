@@ -10,6 +10,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.resources.ResourcesExtension.ResourceClassGeneration
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -66,6 +67,7 @@ kotlin {
         val desktopTest by getting {
             dependencies {
                 implementation(libs.junit.jupiter)
+                runtimeOnly(libs.junit.platform.launcher)
             }
         }
     }
@@ -76,6 +78,10 @@ compose.resources {
     publicResClass = false
     packageOfResClass = "com.diskzen.resources"
     generateResClass = ResourceClassGeneration.Auto
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
 }
 
 compose.desktop {

@@ -123,6 +123,8 @@ class AppState(private val scope: CoroutineScope) {
 
     /** 保险箱条目快照, 打开 vault 视图时刷新. */
     val vaultEntries = mutableStateListOf<TrashEntry>()
+    var vaultLoading by mutableStateOf(false)
+        private set
 
     /** 保险箱排序状态. */
     var vaultSortKey by mutableStateOf(VaultSortKey.Deleted)
@@ -386,7 +388,9 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch {
             val entries = withContext(Dispatchers.IO) {
                 toRemove.mapNotNull { item ->
-                    runCatching { trash.moveIn(item.path) }.getOrNull()
+                    runCatching {
+                        trash.moveIn(item.path, item.size.takeIf { !item.sizePending })
+                    }.getOrNull()
                 }
             }
             // 删掉的若是文件夹, 把它及后代 cache 全部清掉 (不再有效)
@@ -528,11 +532,16 @@ class AppState(private val scope: CoroutineScope) {
     fun closeVault() { showVault = false }
 
     private fun refreshVaultEntries() {
+        vaultLoading = true
         scope.launch {
-            val list = withContext(Dispatchers.IO) { runCatching { trash.list() }.getOrDefault(emptyList()) }
-            vaultEntries.clear()
-            vaultEntries.addAll(list)
-            trashCount = list.size
+            try {
+                val list = withContext(Dispatchers.IO) { runCatching { trash.list() }.getOrDefault(emptyList()) }
+                vaultEntries.clear()
+                vaultEntries.addAll(list)
+                trashCount = list.size
+            } finally {
+                vaultLoading = false
+            }
         }
     }
 

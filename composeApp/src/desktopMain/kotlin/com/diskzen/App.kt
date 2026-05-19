@@ -147,6 +147,7 @@ fun main() {
     }
 }
 
+
 private fun pickFolder(app: AppState, dialogTitle: String) {
     SwingUtilities.invokeLater {
         val p = FilePicker.chooseDirectory(dialogTitle)
@@ -229,6 +230,7 @@ fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
                     app.showVault -> {
                         VaultScreen(
                             entries = app.vaultEntries,
+                            loading = app.vaultLoading,
                             sortKey = app.vaultSortKey,
                             sortOrder = app.vaultSortOrder,
                             focusedId = app.vaultFocusedId,
@@ -330,4 +332,3 @@ fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
         }
     }
 }
-
