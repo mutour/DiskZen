@@ -11,7 +11,9 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.resources.ResourcesExtension.ResourceClassGeneration
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.tasks.Copy
+import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.testing.Test
+import java.nio.file.Files
 
 val appVersion = rootProject.layout.projectDirectory.file("VERSION").asFile.readText().trim()
 
@@ -87,14 +89,45 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
 }
 
-val copyDmgToRelease by tasks.registering(Copy::class) {
-    from(rootProject.layout.buildDirectory.dir("subprojects/composeApp/compose/binaries/main/dmg"))
-    include("DiskZen-$appVersion.dmg")
-    into(rootProject.layout.projectDirectory.dir("release"))
+val releaseDir = rootProject.layout.projectDirectory.dir("release")
+val releaseDmg = releaseDir.file("DiskZen-$appVersion.dmg")
+val releaseDmgStage = layout.buildDirectory.dir("release-dmg-stage")
+
+val prepareReleaseDmgStage by tasks.registering(Copy::class) {
+    doNotTrackState("DMG staging includes a symlink to /Applications")
+    dependsOn("createDistributable")
+    from(rootProject.layout.buildDirectory.dir("subprojects/composeApp/compose/binaries/main/app"))
+    into(releaseDmgStage)
+    doFirst {
+        delete(releaseDmgStage)
+    }
+    doLast {
+        val applicationsLink = releaseDmgStage.get().file("Applications").asFile.toPath()
+        if (!Files.exists(applicationsLink)) {
+            Files.createSymbolicLink(applicationsLink, file("/Applications").toPath())
+        }
+    }
+}
+
+val packageReleaseDmgToRelease by tasks.registering(Exec::class) {
+    dependsOn(prepareReleaseDmgStage)
+    doFirst {
+        mkdir(releaseDir)
+        delete(releaseDmg)
+    }
+    commandLine(
+        "hdiutil",
+        "create",
+        "-volname", "DiskZen",
+        "-srcfolder", releaseDmgStage.get().asFile.absolutePath,
+        "-ov",
+        "-format", "UDZO",
+        releaseDmg.asFile.absolutePath,
+    )
 }
 
 tasks.matching { it.name == "packageDmg" }.configureEach {
-    finalizedBy(copyDmgToRelease)
+    finalizedBy(packageReleaseDmgToRelease)
 }
 
 compose.desktop {
