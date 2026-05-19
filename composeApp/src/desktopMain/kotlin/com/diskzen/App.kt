@@ -231,6 +231,8 @@ fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
                         VaultScreen(
                             entries = app.vaultEntries,
                             loading = app.vaultLoading,
+                            emptying = app.vaultEmptying,
+                            emptyProgress = app.vaultEmptyProgress,
                             sortKey = app.vaultSortKey,
                             sortOrder = app.vaultSortOrder,
                             focusedId = app.vaultFocusedId,

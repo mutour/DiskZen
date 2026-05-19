@@ -1,6 +1,8 @@
 package com.diskzen.domain.trash
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
@@ -43,5 +45,26 @@ class TrashManagerTest {
 
         val entry = trash.list().single()
         assertEquals(123L, entry.meta.sizeBytes)
+    }
+
+    @Test
+    fun `moveToSystemTrash moves the whole vault box`() {
+        val sourceDir = createTempDirectory()
+        val source = sourceDir.resolve("payload.txt")
+        source.writeText("payload")
+        val trash = TrashManager(createTempDirectory())
+        val systemTrash = createTempDirectory()
+        val entry = trash.moveIn(source, knownSizeBytes = 7L)
+
+        val moved = trash.moveToSystemTrash(entry) { box ->
+            Files.move(box, systemTrash.resolve(box.fileName))
+            true
+        }
+
+        assertTrue(moved)
+        assertFalse(Files.exists(entry.box))
+        assertTrue(Files.exists(systemTrash.resolve(entry.box.fileName).resolve("meta.json")))
+        assertTrue(Files.exists(systemTrash.resolve(entry.box.fileName).resolve("payload.txt")))
+        assertEquals(emptyList<TrashEntry>(), trash.list())
     }
 }

@@ -97,6 +97,11 @@ class TrashManager(
         deleteTree(entry.box)
     }
 
+    /** 把保险箱 entry 整个盒子移到系统垃圾桶. Finder 放回时可恢复到 DiskZen 保险箱. */
+    fun moveToSystemTrash(entry: TrashEntry, moveToTrash: (Path) -> Boolean): Boolean {
+        return moveToTrash(entry.box)
+    }
+
     /** 列出所有 trash entry (按删除时间倒序). */
     fun list(): List<TrashEntry> {
         if (!Files.isDirectory(trashRoot)) return emptyList()

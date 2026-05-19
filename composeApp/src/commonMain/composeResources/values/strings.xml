@@ -117,6 +117,7 @@
     <string name="vault_status">%1$d 项 · 共 %2$s</string>
     <string name="vault_status_empty">保险箱为空</string>
     <string name="vault_status_loading">正在加载保险箱…</string>
+    <string name="vault_status_emptying">正在移到系统垃圾桶 %1$d/%2$d…</string>
     <string name="vault_col_name">名称</string>
     <string name="vault_col_origin">原路径</string>
     <string name="vault_col_size">大小</string>
@@ -125,10 +126,10 @@
     <string name="vault_action_restore">恢复</string>
     <string name="vault_remaining_days">%1$d 天</string>
     <string name="vault_remaining_never">永久保留</string>
-    <string name="vault_confirm_empty">确定永久删除保险箱里的全部 %1$d 项? 此操作不可撤回.</string>
-    <string name="vault_confirm_yes">是, 全部删除</string>
+    <string name="vault_confirm_empty">确定把保险箱里的全部 %1$d 项移到系统垃圾桶? 可在 Finder 垃圾桶中放回保险箱.</string>
+    <string name="vault_confirm_yes">是, 移到垃圾桶</string>
     <string name="vault_confirm_no">取消</string>
-    <string name="vault_action_purge">永久删除</string>
+    <string name="vault_action_purge">移到系统垃圾桶</string>
     <string name="vault_action_reveal">在 Finder 中显示</string>
     <string name="vault_sort_deleted_desc">删除时间 (新→旧)</string>
     <string name="vault_sort_deleted_asc">删除时间 (旧→新)</string>

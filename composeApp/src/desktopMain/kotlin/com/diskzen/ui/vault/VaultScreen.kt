@@ -73,6 +73,7 @@ import com.diskzen.resources.vault_sort_size_asc
 import com.diskzen.resources.vault_sort_size_desc
 import com.diskzen.resources.vault_status
 import com.diskzen.resources.vault_status_empty
+import com.diskzen.resources.vault_status_emptying
 import com.diskzen.resources.vault_status_loading
 import com.diskzen.resources.vault_title
 import com.diskzen.resources.sort_by
@@ -96,6 +97,8 @@ import java.util.Locale
 fun VaultScreen(
     entries: List<TrashEntry>,
     loading: Boolean = false,
+    emptying: Boolean = false,
+    emptyProgress: Pair<Int, Int>? = null,
     sortKey: VaultSortKey,
     sortOrder: SortOrder,
     focusedId: String?,
@@ -163,7 +166,18 @@ fun VaultScreen(
             Spacer(Modifier.width(8.dp))
             VaultSortDropdown(sortKey, sortOrder, onSortChange)
             Spacer(Modifier.width(8.dp))
-            if (entries.isNotEmpty()) {
+            if (emptying) {
+                val progress = emptyProgress
+                Text(
+                    text = if (progress != null)
+                        stringResource(Res.string.vault_status_emptying, progress.first, progress.second)
+                    else
+                        stringResource(Res.string.vault_status_loading),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = DZ.TextMuted,
+                )
+            } else if (entries.isNotEmpty()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -217,6 +231,7 @@ fun VaultScreen(
                         entry = entry,
                         sizeBytes = sizeBytes,
                         focused = focusedId == entry.meta.id,
+                        enabled = !emptying,
                         onClick = {
                             onPickEntry(if (focusedId == entry.meta.id) null else entry.meta.id)
                         },
@@ -302,6 +317,7 @@ private fun VaultRow(
     entry: TrashEntry,
     sizeBytes: Long?,
     focused: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit,
     onRestore: () -> Unit,
     onPurge: () -> Unit,
@@ -318,17 +334,21 @@ private fun VaultRow(
 
     val bg = when {
         focused -> DZ.BlurpleSoft
-        hovered -> DZ.BlurpleHover
+        hovered && enabled -> DZ.BlurpleHover
         else -> Color.Transparent
     }
 
     ContextMenuArea(
         items = {
-            listOf(
-                ContextMenuItem(restoreLabel) { onRestore() },
-                ContextMenuItem(revealLabel) { onReveal() },
-                ContextMenuItem(purgeLabel) { onPurge() },
-            )
+            if (enabled) {
+                listOf(
+                    ContextMenuItem(restoreLabel) { onRestore() },
+                    ContextMenuItem(revealLabel) { onReveal() },
+                    ContextMenuItem(purgeLabel) { onPurge() },
+                )
+            } else {
+                emptyList()
+            }
         },
     ) {
         Row(
@@ -338,7 +358,7 @@ private fun VaultRow(
                 .height(34.dp)
                 .background(bg)
                 .hoverable(interaction)
-                .clickable(onClick = onClick)
+                .clickable(enabled = enabled, onClick = onClick)
                 .padding(horizontal = 16.dp),
         ) {
             // 名称
@@ -360,7 +380,7 @@ private fun VaultRow(
                 text = sizeBytes?.let(::formatBytes) ?: "—",
                 modifier = Modifier.width(70.dp).padding(horizontal = 6.dp),
                 fontSize = 11.sp, fontFamily = DZ.FontMono,
-                color = if (sizeBytes == null) DZ.TextFaint else DZ.Text,
+                color = if (sizeBytes == null || !enabled) DZ.TextFaint else DZ.Text,
             )
             // 删除时间
             Text(
@@ -383,7 +403,7 @@ private fun VaultRow(
                 horizontalArrangement = Arrangement.End,
                 modifier = Modifier.width(110.dp),
             ) {
-                if (hovered || focused) {
+                if (enabled && (hovered || focused)) {
                     SmallIconButton(onClick = onReveal, tint = DZ.TextMuted) {
                         DZIcon.Search(10.dp, DZ.TextMuted)
                     }
@@ -397,8 +417,8 @@ private fun VaultRow(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(DZ.Blurple)
-                        .clickable(onClick = onRestore)
+                        .background(if (enabled) DZ.Blurple else DZ.Blurple.copy(alpha = 0.45f))
+                        .clickable(enabled = enabled, onClick = onRestore)
                         .padding(horizontal = 12.dp, vertical = 5.dp),
                 ) {
                     Text(restoreLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)

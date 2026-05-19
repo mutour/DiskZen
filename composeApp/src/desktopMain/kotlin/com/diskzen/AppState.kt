@@ -20,6 +20,7 @@ import com.diskzen.domain.scan.SortKey
 import com.diskzen.domain.scan.SortOrder
 import com.diskzen.domain.trash.TrashEntry
 import com.diskzen.domain.trash.TrashManager
+import com.diskzen.ui.SystemActions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -124,6 +125,10 @@ class AppState(private val scope: CoroutineScope) {
     /** 保险箱条目快照, 打开 vault 视图时刷新. */
     val vaultEntries = mutableStateListOf<TrashEntry>()
     var vaultLoading by mutableStateOf(false)
+        private set
+    var vaultEmptying by mutableStateOf(false)
+        private set
+    var vaultEmptyProgress by mutableStateOf<Pair<Int, Int>?>(null)
         private set
 
     /** 保险箱排序状态. */
@@ -562,32 +567,48 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
-    /** 永久删除单个保险箱条目. */
+    /** 从 DiskZen 保险箱移到系统垃圾桶. */
     fun purgeFromVault(entry: TrashEntry) {
-        // 乐观移除: deleteTree 大目录可能数秒, 不让 UI 等
         val entryId = entry.meta.id
-        vaultEntries.removeAll { it.meta.id == entryId }
-        trashCount = (trashCount - 1).coerceAtLeast(0)
-        if (vaultFocusedId == entryId) vaultFocusedId = null
 
         scope.launch {
-            withContext(Dispatchers.IO) { runCatching { trash.purge(entry) } }
+            val moved = withContext(Dispatchers.IO) {
+                runCatching { trash.moveToSystemTrash(entry, SystemActions::moveToSystemTrash) }.getOrDefault(false)
+            }
+            if (moved) {
+                vaultEntries.removeAll { it.meta.id == entryId }
+                trashCount = (trashCount - 1).coerceAtLeast(0)
+                if (vaultFocusedId == entryId) vaultFocusedId = null
+            }
             rootPath?.let { refreshDiskInfo(it) }
         }
     }
 
-    /** 永久删除保险箱里所有项. 调用前 UI 应该弹确认. */
+    /** 把保险箱里所有项逐个移到系统垃圾桶. 调用前 UI 应该弹确认. */
     fun emptyVault() {
-        // 乐观清空 UI
+        if (vaultEmptying) return
         val snapshot = vaultEntries.toList()
-        vaultEntries.clear()
-        trashCount = 0
-        vaultFocusedId = null
+        if (snapshot.isEmpty()) return
+        vaultEmptying = true
+        vaultEmptyProgress = 0 to snapshot.size
 
         scope.launch {
-            withContext(Dispatchers.IO) {
-                snapshot.forEach { runCatching { trash.purge(it) } }
+            var done = 0
+            for (entry in snapshot) {
+                val moved = withContext(Dispatchers.IO) {
+                    runCatching { trash.moveToSystemTrash(entry, SystemActions::moveToSystemTrash) }.getOrDefault(false)
+                }
+                if (moved) {
+                    vaultEntries.removeAll { it.meta.id == entry.meta.id }
+                    if (vaultFocusedId == entry.meta.id) vaultFocusedId = null
+                    trashCount = (trashCount - 1).coerceAtLeast(0)
+                }
+                done++
+                vaultEmptyProgress = done to snapshot.size
             }
+            refreshVaultEntries()
+            vaultEmptying = false
+            vaultEmptyProgress = null
             rootPath?.let { refreshDiskInfo(it) }
         }
     }
