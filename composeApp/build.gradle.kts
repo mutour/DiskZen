@@ -145,6 +145,7 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
+            modules("java.management", "java.naming", "java.sql")
             packageName = "DiskZen"
             packageVersion = appVersion
             description = "See what's eating your disk."
