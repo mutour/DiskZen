@@ -10,7 +10,10 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.resources.ResourcesExtension.ResourceClassGeneration
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.gradle.api.tasks.Copy
 import org.gradle.api.tasks.testing.Test
+
+val appVersion = rootProject.layout.projectDirectory.file("VERSION").asFile.readText().trim()
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -84,6 +87,16 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
 }
 
+val copyDmgToRelease by tasks.registering(Copy::class) {
+    from(rootProject.layout.buildDirectory.dir("subprojects/composeApp/compose/binaries/main/dmg"))
+    include("DiskZen-$appVersion.dmg")
+    into(rootProject.layout.projectDirectory.dir("release"))
+}
+
+tasks.matching { it.name == "packageDmg" }.configureEach {
+    finalizedBy(copyDmgToRelease)
+}
+
 compose.desktop {
     application {
         mainClass = "com.diskzen.AppKt"
@@ -100,7 +113,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "DiskZen"
-            packageVersion = "1.0.0"
+            packageVersion = appVersion
             description = "See what's eating your disk."
             copyright = "© 2026 DiskZen. All rights reserved."
 
