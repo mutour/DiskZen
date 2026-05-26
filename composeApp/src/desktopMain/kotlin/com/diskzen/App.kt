@@ -187,6 +187,16 @@ fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
                     } else false
                 }
                 !ev.isMetaPressed -> false
+                // KIP-15: 搜索激活时让 BasicTextField 自己处理 ⌘Z/⌘O/⌘1/⌘2/⌘, —
+                // 文本编辑 / 系统级语义优先于全局快捷键, 否则 ⌘Z 在搜索框里会
+                // 跑去撤回上一次软删除, 而不是撤回文字编辑.
+                app.searchActive && (
+                    ev.key == Key.Z ||
+                        ev.key == Key.O ||
+                        ev.key == Key.One ||
+                        ev.key == Key.Two ||
+                        ev.key == Key.Comma
+                    ) -> false
                 ev.key == Key.One -> { app.leftCollapsed = !app.leftCollapsed; true }
                 ev.key == Key.Two -> { app.rightCollapsed = !app.rightCollapsed; true }
                 ev.key == Key.O -> { pickFolder(app, pickerTitle); true }
