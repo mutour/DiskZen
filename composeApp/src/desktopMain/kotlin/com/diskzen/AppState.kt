@@ -439,33 +439,83 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
-    /** ⌘Z / Toast 撤回. */
+    /**
+     * ⌘Z / Toast 撤回 (KIP-18).
+     *
+     * 不再 `columns.clear()` 推倒重建, 也不再无差别失效所有已打开目录的 cache.
+     * 只对受影响那一列局部插回项 + 反向把上游列对应父项的 size 加回去,
+     * focusedItem / selected / 每列 scrollState (rememberLazyListState) 全部保留.
+     * 最后再触发 deepest 扫描把恢复文件夹的真实 size 校正到位; cache 已写回, 通常秒回.
+     */
     fun undo() {
         val snap = undoStack.pollFirst() ?: return
         scope.launch {
+            // 1) 真正把文件从保险箱拿回原路径
             withContext(Dispatchers.IO) {
                 snap.entries.forEach { entry ->
                     runCatching { trash.restore(entry) }
                 }
             }
             trashCount = withContext(Dispatchers.IO) { runCatching { trash.count() }.getOrDefault(trashCount) }
-            // 撤回后被恢复项所在的目录及上游目录都需要重新认知 — 失效 cache 以便重扫
-            val openedPaths = columns.map { it.parentPath }
-            openedPaths.forEach { DirCache.invalidateRecursive(it) }
 
-            // 清空当前 columns 重新挂上同样的路径, scan deepest
-            columns.clear()
-            for ((idx, p) in openedPaths.withIndex()) {
-                columns += ColumnData(
-                    parentPath = p,
-                    parentName = if (idx == 0) p.fileName?.toString() ?: p.toString() else p.fileName?.toString() ?: "",
-                    items = emptyList(),
-                )
-            }
+            // 2) 还原 columns 视图: 对应列 items 加回, 上游 size 反向加回
+            applyRestoreToColumns(snap.items)
+
+            // 3) deepest 列重扫: cache 命中应当秒回; 若恢复的是文件夹, 这步会重算它的真实 size,
+            //    并通过 propagateTotalToParentColumn 把 ancestor 那条的 size 校正成真值.
             startScanForLastColumn()
             rootPath?.let { refreshDiskInfo(it) }
             toast = null
         }
+    }
+
+    /**
+     * 把 [restoredItems] 重新装回 columns 视图. 同步, 不动 focusedItem / selected / scrollState —
+     * 仅替换受影响列的 items 字段, Compose 在 column.parentPath 不变的情况下复用同一个
+     * LazyColumn slot, rememberLazyListState 自然保留.
+     *
+     * 步骤:
+     *   1. 用父路径定位"删除时所在的那一列" — snapshot 的 deletedAtColIdx 在用户导航后可能错位,
+     *      改用 restoredItems[0].path.parent 兜底.
+     *   2. col.items += restoredItems, 排序后写回 column + DirCache.
+     *   3. 上游每列里"对应当前列父目录的那条 item"的 size 反向 += restoredSize (softDelete 的逆).
+     *   4. 恢复的文件夹: 后代 cache 在 softDelete 时被清空, 这里保持清空, 留待 deepest scan 重建.
+     *
+     * 若 [restoredItems] 的父目录已不在任何已打开列里 (用户已切换根目录), 只清恢复目录的后代
+     * cache, 不动 columns.
+     */
+    internal fun applyRestoreToColumns(restoredItems: List<FileItem>) {
+        if (restoredItems.isEmpty()) return
+        val parentPath = restoredItems.first().path.parent
+        val colIdx = if (parentPath != null) {
+            columns.indexOfFirst { it.parentPath == parentPath }
+        } else -1
+
+        if (colIdx < 0) {
+            // 用户已经导航离开 — 没有可见列对应这次恢复. 只清后代 cache.
+            restoredItems.filter { it.isDir }.forEach { DirCache.invalidateRecursive(it.path) }
+            return
+        }
+
+        val restoredSize = restoredItems.sumOf { it.size }
+        val col = columns[colIdx]
+        val mergedItems = Scanner.sort(col.items + restoredItems, sortKey, sortOrder)
+        columns[colIdx] = col.copy(items = mergedItems)
+        DirCache.put(col.parentPath, mergedItems)
+
+        // 上游列对应父项 size 加回 (softDelete 的反操作)
+        for (i in (colIdx - 1) downTo 0) {
+            val higher = columns[i]
+            val deeperPath = columns[i + 1].parentPath
+            val updated = higher.items.map {
+                if (it.path == deeperPath) it.copy(size = it.size + restoredSize) else it
+            }
+            columns[i] = higher.copy(items = Scanner.sort(updated, sortKey, sortOrder))
+            DirCache.put(higher.parentPath, updated)
+        }
+
+        // 恢复的文件夹: 后代 cache 在 softDelete 时被 invalidateRecursive 清空, 这里显式再清一次, 保证幂等.
+        restoredItems.filter { it.isDir }.forEach { DirCache.invalidateRecursive(it.path) }
     }
 
     /**
