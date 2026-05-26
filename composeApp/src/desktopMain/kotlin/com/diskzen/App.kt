@@ -175,6 +175,17 @@ fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
                     app.focusedItem?.let { SystemActions.openQuickLook(it.path) }
                     true
                 }
+                // Backspace / Delete (含 ⌘ 与裸键): 软删除焦点 / 选中项.
+                // 搜索激活时让位给 BasicTextField, 避免吞掉文本编辑按键.
+                (ev.key == Key.Backspace || ev.key == Key.Delete) && !app.searchActive -> {
+                    val targets = if (app.selected.isNotEmpty()) {
+                        app.columns.flatMap { it.items }.filter { it.id in app.selected.toSet() }
+                    } else listOfNotNull(app.focusedItem)
+                    if (targets.isNotEmpty()) {
+                        app.softDelete(targets)
+                        true
+                    } else false
+                }
                 !ev.isMetaPressed -> false
                 ev.key == Key.One -> { app.leftCollapsed = !app.leftCollapsed; true }
                 ev.key == Key.Two -> { app.rightCollapsed = !app.rightCollapsed; true }
@@ -182,13 +193,6 @@ fun AppRoot(app: AppState, pickerTitle: String, onOpenSettings: () -> Unit) {
                 ev.key == Key.Comma -> { onOpenSettings(); true }
                 ev.key == Key.F -> { app.openSearch(); true }
                 ev.key == Key.Z -> { app.undo(); true }
-                ev.key == Key.Backspace || ev.key == Key.Delete -> {
-                    val targets = if (app.selected.isNotEmpty()) {
-                        app.columns.flatMap { it.items }.filter { it.id in app.selected.toSet() }
-                    } else listOfNotNull(app.focusedItem)
-                    if (targets.isNotEmpty()) app.softDelete(targets)
-                    true
-                }
                 else -> false
             }
         }

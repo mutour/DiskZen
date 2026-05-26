@@ -264,7 +264,7 @@ font-family: "SF Mono", Menlo, "JetBrains Mono", monospace;
 |---|---|
 | `⌘1` | 折叠 / 展开 左侧栏 |
 | `⌘2` | 折叠 / 展开 详情面板 |
-| `⌘⌫` | 移到保险箱 (focused 或 selected) |
+| `⌘⌫` / `Delete` | 移到保险箱 (focused 或 selected) |
 | `⌘Z` | 撤回最近一次删除 |
 | `Space` (待) | 快速预览 |
 | `⌘F` (待) | 搜索 |
