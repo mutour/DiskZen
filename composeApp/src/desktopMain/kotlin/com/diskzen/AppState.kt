@@ -358,6 +358,23 @@ class AppState(private val scope: CoroutineScope) {
         columnWidths[colIndex] = (columnWidths[colIndex] + delta).coerceIn(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
     }
 
+    /**
+     * 删除 / 移动后, 上游列里的 item 被 `.copy()` 换成了新实例 (size 已减).
+     * 此时 [focusedItem] 还指向旧实例, 详情面板会读到陈旧的 size.
+     * 这里在 columns 里按 id 找回当前实例并重新赋值; 找不到 (已删除) -> null.
+     */
+    private fun refreshFocusedItemRef() {
+        val fid = focusedItem?.id ?: return
+        for (col in columns) {
+            val found = col.items.firstOrNull { it.id == fid }
+            if (found != null) {
+                focusedItem = found
+                return
+            }
+        }
+        focusedItem = null
+    }
+
     // ── 软删除 ──────────────────────────────────────────
     fun softDelete(items: List<FileItem>) {
         if (items.isEmpty()) return
@@ -388,7 +405,7 @@ class AppState(private val scope: CoroutineScope) {
             }
         }
 
-        if (focusedItem?.id in removedIds) focusedItem = null
+        if (focusedItem?.id in removedIds) focusedItem = null else refreshFocusedItemRef()
         selected.removeAll { it in removedIds }
 
         // 后台真正 move 到 trash
@@ -489,7 +506,7 @@ class AppState(private val scope: CoroutineScope) {
                 }
             }
 
-            if (focusedItem?.id in movedIds) focusedItem = null
+            if (focusedItem?.id in movedIds) focusedItem = null else refreshFocusedItemRef()
             selected.removeAll { it in movedIds }
             // 文件夹被移走, 后代 cache 也失效
             moved.filter { it.isDir }.forEach { DirCache.invalidateRecursive(it.path) }
