@@ -114,7 +114,7 @@ private fun SecondaryButton(label: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.Center,
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.White)
+            .background(DZ.ContentBg)
             .clickable(onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 10.dp),
     ) {

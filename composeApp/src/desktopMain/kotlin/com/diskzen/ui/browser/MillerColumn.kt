@@ -74,7 +74,7 @@ fun MillerColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(24.dp)
-                .background(Color(0xFFFAFAFA))
+                .background(DZ.SidebarBg)
                 .padding(horizontal = 12.dp),
         ) {
             DZIcon.Folder(9.dp, DZ.TextMuted)

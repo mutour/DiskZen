@@ -89,7 +89,7 @@ fun PermissionBanner(
 
 @Composable
 private fun SmallButton(label: String, primary: Boolean, onClick: () -> Unit) {
-    val bg = if (primary) DZ.Blurple else Color.White
+    val bg = if (primary) DZ.Blurple else DZ.ContentBg
     val fg = if (primary) Color.White else DZ.Text
     Row(
         verticalAlignment = Alignment.CenterVertically,

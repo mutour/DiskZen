@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,7 +65,7 @@ fun SortMenu(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color.White)
+                .background(DZ.ContentBg)
                 .border(width = 1.dp, color = DZ.Border, shape = RoundedCornerShape(6.dp))
                 .clickable { expanded = true }
                 .padding(horizontal = 10.dp, vertical = 4.dp),

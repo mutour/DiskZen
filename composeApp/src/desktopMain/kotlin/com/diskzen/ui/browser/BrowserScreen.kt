@@ -190,8 +190,8 @@ fun BrowserScreen(
                         onResize = { delta -> onResizeColumn(index, delta) },
                     )
                 }
-                // 末尾灰条 (设计稿)
-                Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFFFAFAFA)))
+                // 末尾灰条 (设计稿) — 比列略深的容器色, 暗示 "到底了"
+                Box(modifier = Modifier.weight(1f).fillMaxHeight().background(DZ.SidebarBg))
             }
         }
     }
@@ -449,7 +449,7 @@ private fun CancelScanButton(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(Color.White)
+            .background(DZ.ContentBg)
             .border(width = 1.dp, color = DZ.BorderStrong, shape = RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),

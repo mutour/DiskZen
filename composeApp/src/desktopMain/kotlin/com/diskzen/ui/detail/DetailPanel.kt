@@ -239,7 +239,7 @@ private fun GradientCover(focused: FileItem?) {
 private fun ImagePreviewBox(bitmap: ImageBitmap) {
     // 棋盘灰底让透明 PNG 边缘可见; ContentScale.Fit 保持原始比例
     Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F4)),
+        modifier = Modifier.fillMaxSize().background(DZ.SidebarBg),
         contentAlignment = Alignment.Center,
     ) {
         Image(
@@ -256,7 +256,7 @@ private fun TextPreviewBox(content: String) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFFAFAFA))
+            .background(DZ.SidebarBg)
             .padding(8.dp),
     ) {
         Text(
