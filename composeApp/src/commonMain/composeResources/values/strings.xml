@@ -115,6 +115,8 @@
     <string name="vault_open_in_finder">在 Finder 中打开</string>
     <string name="vault_empty_all">清空保险箱</string>
     <string name="vault_status">%1$d 项 · 共 %2$s</string>
+    <string name="vault_status_unknown">%1$d 项 · 大小未知 (老条目)</string>
+    <string name="vault_status_partial">%1$d 项 · 已知 %2$s / 含老条目大小未知</string>
     <string name="vault_status_empty">保险箱为空</string>
     <string name="vault_status_loading">正在加载保险箱…</string>
     <string name="vault_status_emptying">正在移到系统垃圾桶 %1$d/%2$d…</string>

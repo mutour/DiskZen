@@ -75,6 +75,8 @@ import com.diskzen.resources.vault_status
 import com.diskzen.resources.vault_status_empty
 import com.diskzen.resources.vault_status_emptying
 import com.diskzen.resources.vault_status_loading
+import com.diskzen.resources.vault_status_partial
+import com.diskzen.resources.vault_status_unknown
 import com.diskzen.resources.vault_title
 import com.diskzen.resources.sort_by
 import com.diskzen.ui.icons.DZIcon
@@ -252,11 +254,18 @@ fun VaultScreen(
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 旧版本元数据没有 sizeBytes, 总大小只累加已知值.
-            val totalSize = sized.sumOf { it.second ?: 0L }
-            val totalSizeLabel = if (sized.any { it.second != null }) formatBytes(totalSize) else "—"
+            // 老条目可能没有 sizeBytes; 按 "全已知 / 全未知 / 部分缺失" 分别给出不同文案,
+            // 避免出现 "X 项 · 共 0 B" 这种把 GB 级实际占用显示成 0 的误导.
+            val statusText = when (val summary = vaultSizeSummary(sized.map { it.second })) {
+                is VaultSizeSummary.AllKnown ->
+                    stringResource(Res.string.vault_status, entries.size, formatBytes(summary.totalBytes))
+                VaultSizeSummary.AllUnknown ->
+                    stringResource(Res.string.vault_status_unknown, entries.size)
+                is VaultSizeSummary.Partial ->
+                    stringResource(Res.string.vault_status_partial, entries.size, formatBytes(summary.knownBytes))
+            }
             Text(
-                text = stringResource(Res.string.vault_status, entries.size, totalSizeLabel),
+                text = statusText,
                 fontSize = 11.sp,
                 color = DZ.TextMuted,
                 fontFamily = DZ.FontMono,
@@ -465,7 +474,7 @@ private fun VaultSortDropdown(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color.White)
+                .background(DZ.ContentBg)
                 .border(width = 1.dp, color = DZ.Border, shape = RoundedCornerShape(6.dp))
                 .clickable { expanded = true }
                 .padding(horizontal = 10.dp, vertical = 4.dp),
