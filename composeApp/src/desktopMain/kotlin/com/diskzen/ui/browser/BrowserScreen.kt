@@ -252,7 +252,8 @@ private fun HeroStrip(
             .fillMaxWidth()
             .background(
                 Brush.linearGradient(
-                    listOf(DZ.Blurple.copy(alpha = 0.06f), Color(0xFFF4F2FF)),
+                    // 第二个端点用主题相关 ContentBg, 避免 dark 模式下硬编码浅紫白色断层
+                    listOf(DZ.Blurple.copy(alpha = 0.06f), DZ.ContentBg),
                 ),
             )
             .padding(horizontal = 20.dp, vertical = 12.dp),
