@@ -222,7 +222,9 @@ class AppState(private val scope: CoroutineScope) {
                 Scanner.scanWithSizes(targetPath).collect { frame: ScanFrame ->
                     if (frame.permissionDenied) {
                         sawPermissionDenied = true
-                        if (colIndex == 0) error = AppError.PermissionDenied(targetPath.toString())
+                        // 任意列 (根列或钻入的子列) 读不开都置 banner — 否则用户钻进
+                        // ~/Library/Application Support 下的沙箱目录会看到空列表无提示, 误判为空.
+                        error = AppError.PermissionDenied(targetPath.toString())
                         return@collect
                     }
                     val sorted = Scanner.sort(frame.items, sortKey, sortOrder)
