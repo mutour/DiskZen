@@ -561,10 +561,9 @@ class AppState(private val scope: CoroutineScope) {
 
         scope.launch {
             withContext(Dispatchers.IO) { runCatching { trash.restore(entry) } }
-            // 恢复目标的父目录 cache 失效, 下次进入会看到新文件
-            runCatching { Paths.get(entry.meta.originalPath).parent }
-                .getOrNull()
-                ?.let { DirCache.invalidateRecursive(it) }
+            // 恢复目标的父目录 cache 失效; 若该父路径正展开为某列, 立即清空 + 重扫,
+            // 避免用户切回浏览仍看不到刚恢复的文件 (KIP-20).
+            originalParentOrNull(entry)?.let { refreshIfColumnOpen(it) }
             rootPath?.let { refreshDiskInfo(it) }
         }
     }
@@ -581,6 +580,8 @@ class AppState(private val scope: CoroutineScope) {
                 vaultEntries.removeAll { it.meta.id == entryId }
                 trashCount = (trashCount - 1).coerceAtLeast(0)
                 if (vaultFocusedId == entryId) vaultFocusedId = null
+                // 已不再可恢复, 若原父路径正展开, 同步重扫 (KIP-20).
+                originalParentOrNull(entry)?.let { refreshIfColumnOpen(it) }
             }
             rootPath?.let { refreshDiskInfo(it) }
         }
@@ -595,6 +596,7 @@ class AppState(private val scope: CoroutineScope) {
         vaultEmptyProgress = 0 to snapshot.size
 
         scope.launch {
+            val affectedParents = mutableSetOf<Path>()
             var done = 0
             for (entry in snapshot) {
                 val moved = withContext(Dispatchers.IO) {
@@ -604,14 +606,35 @@ class AppState(private val scope: CoroutineScope) {
                     vaultEntries.removeAll { it.meta.id == entry.meta.id }
                     if (vaultFocusedId == entry.meta.id) vaultFocusedId = null
                     trashCount = (trashCount - 1).coerceAtLeast(0)
+                    originalParentOrNull(entry)?.let { affectedParents.add(it) }
                 }
                 done++
                 vaultEmptyProgress = done to snapshot.size
             }
+            // 去重后统一刷新, 避免同一父路径反复 clear+scan (KIP-20).
+            affectedParents.forEach { refreshIfColumnOpen(it) }
             refreshVaultEntries()
             vaultEmptying = false
             vaultEmptyProgress = null
             rootPath?.let { refreshDiskInfo(it) }
+        }
+    }
+
+    private fun originalParentOrNull(entry: TrashEntry): Path? =
+        runCatching { Paths.get(entry.meta.originalPath).parent }.getOrNull()
+
+    /**
+     * 若 [path] 当前是 columns 中某一列, 清空该列并 startScanForLastColumn —
+     * 用户停留在该路径时立即看到新内容; 否则仅失效 cache, 下次进入再扫.
+     *
+     * 这是 [refreshDir] 的"被动版": 不强制重扫深列, 避免保险箱操作影响无关列.
+     */
+    private fun refreshIfColumnOpen(path: Path) {
+        DirCache.invalidateRecursive(path)
+        val idx = columns.indexOfFirst { it.parentPath == path }
+        if (idx >= 0) {
+            columns[idx] = columns[idx].copy(items = emptyList())
+            startScanForLastColumn()
         }
     }
 
